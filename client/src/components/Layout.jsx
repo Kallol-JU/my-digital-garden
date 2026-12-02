@@ -39,6 +39,9 @@ export default function Layout() {
               <Link to="/list100" className={getNavLinkClass("/list100")}>
                 list 100
               </Link>
+              <Link to="/library" className={getNavLinkClass("/library")}>
+                library
+              </Link>
             </div>
           </nav>
         )}

@@ -53,6 +53,17 @@ export default function Home() {
               <span className="text-gray-500 ml-2">— goals and wishes</span>
             </Link>
           </li>
+          <div className="flex items-baseline gap-2">
+            <Link
+              to="/library"
+              className="text-blue-600 hover:underline font-normal"
+            >
+              /library
+            </Link>
+            <span className="text-gray-500">
+              — books I&apos;m reading and have read
+            </span>
+          </div>
         </ul>
       </div>
 

@@ -4,6 +4,7 @@ const Project = require("../models/Project");
 const Blog = require("../models/Blog");
 const Timeline = require("../models/Timeline");
 const Goal = require("../models/Goal");
+const Book = require("../models/Book");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
@@ -79,6 +80,16 @@ router.get("/projects/:slug", async (req, res) => {
       .select("title slug");
 
     res.json({ project, prevProject, nextProject });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// GET all books
+router.get("/books", async (req, res) => {
+  try {
+    const books = await Book.find().sort({ createdAt: -1 });
+    res.json(books);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -182,6 +193,16 @@ router.put("/list100/:id", async (req, res) => {
   }
 });
 
+// POST a new book
+router.post("/books", async (req, res) => {
+  try {
+    const newBook = await Book.create(req.body);
+    res.status(201).json(newBook);
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
 router.put("/writings/:slug/like", async (req, res) => {
   try {
     const { userId } = req.body;
@@ -263,6 +284,16 @@ router.delete("/writings/:slug", async (req, res) => {
   try {
     await Blog.findOneAndDelete({ slug: req.params.slug });
     res.json({ message: "Writing deleted successfully" });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
+  }
+});
+
+// DELETE a book
+router.delete("/books/:id", async (req, res) => {
+  try {
+    await Book.findByIdAndDelete(req.params.id);
+    res.json({ message: "Book deleted successfully" });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }

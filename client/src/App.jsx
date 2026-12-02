@@ -10,6 +10,7 @@ import List100 from "./pages/List100";
 import Admin from "./pages/Admin";
 import { Analytics } from "@vercel/analytics/react";
 import Resume from "./pages/Resume";
+import Library from "./pages/Library";
 
 function App() {
   const adminRoute = import.meta.env.VITE_ADMIN_ROUTE || "kallol-admin";
@@ -27,6 +28,7 @@ function App() {
           <Route path="list100" element={<List100 />} />
           <Route path="/resume" element={<Resume />} />
           <Route path={adminRoute} element={<Admin />} />
+          <Route path="/library" element={<Library />} />
         </Route>
       </Routes>
       <Analytics />
