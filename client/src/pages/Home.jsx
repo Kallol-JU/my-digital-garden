@@ -94,7 +94,7 @@ export default function Home() {
               <p>
                 Previously at{" "}
                 <span className="underline decoration-stone-300 underline-offset-4">
-                  InAmigos Foundation
+                  InAmigos , Solacc
                 </span>
                 .
               </p>
