@@ -1,90 +1,176 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useState, useEffect, useMemo } from "react";
+import axios from "axios";
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080/api';
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
+
+const formatMonthYear = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+
+const getEventYear = (event) => {
+  const d = new Date(event.date || event.createdAt);
+  return Number.isNaN(d.getTime()) ? "2026" : String(d.getFullYear());
+};
 
 export default function Timeline() {
-    const [events, setEvents] = useState([]);
-    const [selectedYear, setSelectedYear] = useState('2026');
-    const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState([]);
+  const [selectedYear, setSelectedYear] = useState("all");
+  const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchTimeline = async () => {
-            try {
-                const response = await axios.get(`${API_URL}/timeline`);
-                setEvents(response.data);
-            } catch (error) {
-                console.error('Error fetching timeline:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchTimeline();
-    }, []);
+  useEffect(() => {
+    const fetchTimeline = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/timeline`);
+        const raw = Array.isArray(res.data) ? res.data : res.data?.events || [];
 
-    const years = ['2026', '2025', '2024'];
+        const sorted = [...raw].sort(
+          (a, b) =>
+            new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt),
+        );
+        setEvents(sorted);
 
-    // Filter events by the selected year tab
-    const filteredEvents = events.filter(event => {
-        const eventYear = new Date(event.date).getFullYear().toString();
-        return eventYear === selectedYear;
+        if (sorted.length > 0) {
+          setSelectedYear(getEventYear(sorted[0]));
+        }
+      } catch (err) {
+        console.error("Failed to load timeline:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTimeline();
+  }, []);
+
+  // Build year tabs with counts (e.g., 2026 (2), 2025 (4)...)
+  const yearTabs = useMemo(() => {
+    const counts = {};
+    events.forEach((ev) => {
+      const yr = getEventYear(ev);
+      counts[yr] = (counts[yr] || 0) + 1;
     });
+    return Object.entries(counts)
+      .sort((a, b) => Number(b[0]) - Number(a[0]))
+      .map(([year, count]) => ({ year, count }));
+  }, [events]);
 
-    return (
-        <div className="animate-fade-in max-w-2xl">
-            <h1 className="text-3xl font-bold mb-4 text-gray-900">Timeline</h1>
-            <p className="text-gray-600 mb-8">A running log of moments, milestones, and little proofs of progress.</p>
+  const filteredEvents = useMemo(() => {
+    if (selectedYear === "all" || yearTabs.length <= 1) return events;
+    return events.filter((ev) => getEventYear(ev) === selectedYear);
+  }, [events, selectedYear, yearTabs]);
 
-            {/* Year Tabs */}
-            <div className="flex gap-6 mb-12 border-b border-gray-100 pb-4 text-sm font-medium">
-                {years.map(year => (
-                    <button
-                        key={year}
-                        onClick={() => setSelectedYear(year)}
-                        className={`transition-colors ${selectedYear === year ? 'text-gray-900 font-bold underline' : 'text-gray-400 hover:text-gray-700'}`}
-                    >
-                        {year}
-                    </button>
-                ))}
-            </div>
+  return (
+    <div className="pb-12">
+      {/* Centered Header */}
+      <header className="text-center mb-10">
+        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-ink">
+          Timeline{" "}
+          <span className="text-xs font-sans text-muted/70">
+            ({events.length})
+          </span>
+        </h1>
+        <p className="text-xs sm:text-sm italic text-muted mt-2">
+          When and what I did.
+        </p>
+        <div className="w-10 border-t border-sepia/40 mx-auto mt-6" />
+      </header>
 
-            {loading ? (
-                <p className="text-gray-400 text-sm">Loading timeline...</p>
-            ) : (
-                <div className="border-l border-gray-100 ml-2 space-y-10 pb-8">
-                    {filteredEvents.length === 0 ? (
-                        <p className="text-gray-400 text-sm pl-8">No events logged for {selectedYear}.</p>
-                    ) : (
-                        filteredEvents.map((event) => {
-                            const formattedDate = new Date(event.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).replace(',', '');
-
-                            return (
-                                <div key={event._id} className="relative pl-8 group">
-                                    {/* Timeline Dot */}
-                                    <div className="absolute -left-[5px] top-2 w-2.5 h-2.5 bg-gray-200 rounded-full group-hover:bg-emerald-500 transition-colors duration-300"></div>
-
-                                    <div className="text-sm">
-                                        {event.link ? (
-                                            <a
-                                                href={event.link}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className="text-blue-600 hover:underline font-medium"
-                                            >
-                                                {event.title}
-                                            </a>
-                                        ) : (
-                                            <span className="text-gray-900 font-medium">{event.title}</span>
-                                        )}
-
-                                        <span className="text-gray-400"> — {formattedDate} {event.description && `· ${event.description}`}</span>
-                                    </div>
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-            )}
+      {/* Centered Year Filter Tabs */}
+      {yearTabs.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-6 mb-14 text-xs italic">
+          {yearTabs.map(({ year, count }) => {
+            const isActive = selectedYear === year;
+            return (
+              <button
+                key={year}
+                onClick={() => setSelectedYear(year)}
+                className={`pb-1 transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-sepia border-b border-sepia"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {year} ({count})
+              </button>
+            );
+          })}
+          {yearTabs.length > 1 && (
+            <button
+              onClick={() => setSelectedYear("all")}
+              className={`pb-1 transition-colors cursor-pointer ${
+                selectedYear === "all"
+                  ? "text-sepia border-b border-sepia"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              All ({events.length})
+            </button>
+          )}
         </div>
-    );
+      )}
+
+      {/* Editorial Vertical Timeline */}
+      {loading ? (
+        <p className="text-center text-xs italic text-muted">
+          Loading timeline...
+        </p>
+      ) : filteredEvents.length === 0 ? (
+        <p className="text-center text-sm italic text-muted">
+          No milestones recorded for this year yet.
+        </p>
+      ) : (
+        <div className="max-w-lg mx-auto">
+          {filteredEvents.map((event, idx) => {
+            const isLast = idx === filteredEvents.length - 1;
+            const sublineParts = [
+              formatMonthYear(event.date || event.createdAt),
+              event.description,
+            ].filter(Boolean);
+
+            return (
+              <div
+                key={event._id || idx}
+                className="flex items-stretch gap-5 group"
+              >
+                {/* Left Vertical Line & Hollow Sepia Node */}
+                <div className="relative flex flex-col items-center w-4 shrink-0">
+                  <span className="w-2.5 h-2.5 rounded-full mt-1.5 bg-[#fbfaf8] border border-sepia/80 group-hover:bg-sepia transition-colors z-10" />
+                  {!isLast && (
+                    <span className="w-[1px] flex-1 bg-stone-300/80" />
+                  )}
+                </div>
+
+                {/* Right Event Content */}
+                <div className="pb-8 flex-1">
+                  <h2 className="text-lg sm:text-xl font-normal text-ink/90 leading-snug">
+                    {event.link ? (
+                      <a
+                        href={event.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-sepia transition-colors"
+                      >
+                        {event.title}
+                      </a>
+                    ) : (
+                      event.title
+                    )}
+                  </h2>
+
+                  {sublineParts.length > 0 && (
+                    <p className="text-xs italic text-muted mt-1 leading-relaxed">
+                      {sublineParts.join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }

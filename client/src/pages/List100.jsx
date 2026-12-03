@@ -1,76 +1,120 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
 
 export default function List100() {
-  const [goals, setGoals] = useState([]);
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchGoals = async () => {
+    const fetchList = async () => {
       try {
-        const response = await axios.get(`${API_URL}/list100`);
-        setGoals(response.data);
-      } catch (error) {
-        console.error("Error fetching list 100:", error);
+        const res = await axios.get(`${API_URL}/list100`);
+        const raw = Array.isArray(res.data) ? res.data : res.data?.items || [];
+        setItems(raw);
+      } catch (err) {
+        console.error("Failed to load List 100:", err);
       } finally {
         setLoading(false);
       }
     };
-    fetchGoals();
+
+    fetchList();
   }, []);
 
-  const completedCount = goals.filter((g) => g.completed).length;
-  const totalCount = goals.length;
-  const percentage =
-    totalCount === 0 ? 0 : Math.round((completedCount / totalCount) * 100);
+  const { doneCount, totalCount, percentage } = useMemo(() => {
+    const total = items.length;
+    const done = items.filter((item) => item.completed || item.done).length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    return { doneCount: done, totalCount: total, percentage: pct };
+  }, [items]);
 
   return (
-    <div className="animate-fade-in max-w-2xl">
-      <h1 className="text-3xl font-bold mb-6 text-gray-900">List 100</h1>
-
-      <div className="text-gray-600 mb-12 space-y-2 leading-relaxed">
-        <p>Created on September 13, 2025.</p>
-        <p>
-          Note: I have intentionally decided to never add/remove any items from
-          this list. It is here to capture a moment in time when I was a
-          3rd-year student and thought I wanted all of the following things to
-          happen before I turn 100.
-        </p>
-      </div>
-
-      {loading ? (
-        <p className="text-gray-400 text-sm">Loading list...</p>
-      ) : (
-        <>
-          {/* Progress Bar */}
-          <div className="flex items-center gap-4 text-sm font-bold text-gray-900 mb-10">
-            <span>
-              {completedCount} of {totalCount} done ({percentage}%)
+    <div className="pb-12">
+      {/* Centered Editorial Header */}
+      <header className="text-center mb-10">
+        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-ink">
+          List 100{" "}
+          {totalCount > 0 && (
+            <span className="text-xs italic font-serif text-sepia/80">
+              ({doneCount}/{totalCount})
             </span>
-            <div className="h-1.5 w-32 bg-gray-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gray-800 transition-all duration-500"
-                style={{ width: `${percentage}%` }}
-              ></div>
-            </div>
+          )}
+        </h1>
+
+        <p className="text-xs sm:text-sm italic text-muted mt-3 max-w-md mx-auto leading-relaxed">
+          Created on September 13, 2025. I have intentionally decided to never
+          add or remove any items from this list. It captures a moment in time
+          when I was a 3rd-year student and thought I wanted all of the
+          following things to happen before I turn 100.
+        </p>
+
+        <div className="w-10 border-t border-sepia/40 mx-auto mt-6" />
+      </header>
+
+      {/* Full-Width Progress Bar */}
+      {!loading && totalCount > 0 && (
+        <div className="mb-12">
+          <div className="flex items-baseline justify-between text-xs mb-2">
+            <span className="font-medium text-ink">
+              {doneCount} of {totalCount} done
+            </span>
+            <span className="italic text-muted">{percentage}%</span>
           </div>
 
-          <ul className="space-y-6">
-            {goals.map((goal) => (
-              <li key={goal._id} className="flex gap-2">
-                {goal.completed ? (
-                  <span className="text-gray-400 line-through">
-                    ✓ {goal.text}
+          <div className="w-full h-1.5 bg-stone-200/80 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-ink rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${percentage}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Two-Column Goal Grid */}
+      {loading ? (
+        <p className="text-center text-xs italic text-muted">
+          Loading List 100...
+        </p>
+      ) : items.length === 0 ? (
+        <p className="text-center text-sm italic text-muted">
+          No items added to List 100 yet.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10">
+          {items.map((item, idx) => {
+            const isDone = Boolean(item.completed || item.done);
+            const label = item.title || item.text || item.goal;
+
+            return (
+              <div
+                key={item._id || idx}
+                className="flex items-baseline gap-3 py-3 border-b border-dashed border-stone-200/90 text-sm"
+              >
+                {isDone ? (
+                  <span className="text-xs text-sepia shrink-0 select-none">
+                    ✓
                   </span>
                 ) : (
-                  <span className="text-gray-800">— {goal.text}</span>
+                  <span className="text-[10px] text-sepia/70 shrink-0 select-none">
+                    ○
+                  </span>
                 )}
-              </li>
-            ))}
-          </ul>
-        </>
+
+                <span
+                  className={
+                    isDone
+                      ? "line-through decoration-stone-300 text-muted"
+                      : "text-ink/90"
+                  }
+                >
+                  {label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );
