@@ -1,7 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useLocation } from "react-router-dom";
-import ChatWidget from "./ChatWidget";
-import { Outlet } from "react-router-dom";
+import { Link, useLocation, Outlet } from "react-router-dom";
 
 const NAV_ITEMS = [
   {
@@ -42,224 +40,95 @@ const NAV_ITEMS = [
   },
 ];
 
-export default function Layout({ children }) {
+const ELSEWHERE_LINKS = [
+  { label: "X", href: "https://x.com/KallolM69942175" },
+  { label: "GitHub", href: "https://github.com/Kallol-JU" },
+  { label: "LinkedIn", href: "https://linkedin.com" },
+  { label: "Instagram", href: "https://instagram.com" },
+];
+
+export default function Layout({ children, onOpenAI }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hoveredItem, setHoveredItem] = useState(null);
   const location = useLocation();
 
-  // Close index overlay automatically on route change
+  // Close overlay automatically on route change
   useEffect(() => {
     setMenuOpen(false);
+    setHoveredItem(null);
   }, [location.pathname]);
 
-  // Prevent background scrolling when index menu is open
+  // Close on Escape key & lock body scroll while open
   useEffect(() => {
-    document.body.style.overflow = menuOpen ? "hidden" : "unset";
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    if (menuOpen) {
+      document.body.style.overflow = "hidden";
+      window.addEventListener("keydown", handleKeyDown);
+    } else {
+      document.body.style.overflow = "";
+    }
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [menuOpen]);
 
-  const openChatWidget = () => {
-    setMenuOpen(false);
-    // Triggers the floating ChatWidget button if present
-    const chatBtn = document.querySelector("[data-chat-trigger]");
-    if (chatBtn) chatBtn.click();
-  };
-
   return (
-    <div className="min-h-screen flex flex-col text-ink selection:bg-[#8c6d46]/15 selection:text-ink">
+    <div className="min-h-screen flex flex-col justify-between text-[#1c1917] selection:bg-[#8c6d46]/15 selection:text-[#1c1917]">
       {/* Top Minimalist Header */}
-      <header className="w-full max-w-2xl mx-auto px-6 pt-8 pb-6 flex items-center justify-between">
+      <header className="w-full max-w-3xl mx-auto px-6 pt-8 pb-4 flex items-center justify-between">
         <Link
           to="/"
-          className="text-lg tracking-normal text-ink hover:text-sepia transition-colors"
+          className="text-lg font-normal tracking-tight text-[#1c1917] hover:text-[#8c6d46] transition-colors"
         >
           Kallol
         </Link>
 
         <button
           onClick={() => setMenuOpen(true)}
-          aria-label="Open index menu"
-          className="flex items-center gap-2 text-sm italic text-muted hover:text-sepia transition-colors cursor-pointer"
+          aria-label="Open site index"
+          className="group inline-flex items-center gap-2 text-xs italic text-[#6b665f] hover:text-[#1c1917] transition-colors cursor-pointer"
         >
           <span className="inline-flex flex-col gap-[3px] w-3">
-            <span className="h-[1px] w-full bg-current" />
-            <span className="h-[1px] w-2/3 bg-current" />
+            <span className="h-[1px] w-full bg-current transition-transform duration-300 group-hover:translate-x-0.5" />
+            <span className="h-[1px] w-2/3 bg-current transition-all duration-300 group-hover:w-full" />
           </span>
           <span>index</span>
         </button>
       </header>
 
-      {/* Full-Screen Index Overlay */}
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 bg-[#fbfaf8]/95 backdrop-blur-sm overflow-y-auto animate-fade-in">
-          <div className="max-w-2xl mx-auto px-6 pt-8 pb-16">
-            {/* Overlay Top Bar */}
-            <div className="flex items-center justify-between mb-12">
-              <Link
-                to="/"
-                onClick={() => setMenuOpen(false)}
-                className="text-lg text-ink hover:text-sepia transition-colors"
-              >
-                Kallol
-              </Link>
-              <button
-                onClick={() => setMenuOpen(false)}
-                aria-label="Close index menu"
-                className="text-2xl leading-none text-sepia hover:text-ink transition-colors p-1 cursor-pointer"
-              >
-                ×
-              </button>
-            </div>
-
-            {/* Numbered Navigation List */}
-            <nav className="space-y-7">
-              {NAV_ITEMS.map((item) => {
-                const isActive = location.pathname === item.path;
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    className="group flex items-baseline justify-between py-1"
-                  >
-                    <div className="flex items-baseline gap-5">
-                      <span className="text-xs italic text-sepia/75 w-4">
-                        {item.num}
-                      </span>
-                      <div>
-                        <div
-                          className={`text-2xl sm:text-[26px] font-normal leading-tight transition-colors duration-200 ${
-                            isActive
-                              ? "text-sepia"
-                              : "text-ink group-hover:text-sepia"
-                          }`}
-                        >
-                          {item.title}
-                        </div>
-                        <p className="text-xs sm:text-sm italic text-muted mt-1">
-                          {item.subtitle}
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="text-sepia opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 text-base">
-                      →
-                    </span>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            {/* Bottom Two-Column Footer inside Index */}
-            <div className="mt-14 pt-8 border-t border-stone-200/70 grid grid-cols-2 gap-8 max-w-md ml-9">
-              <div>
-                <h4 className="text-xs italic text-sepia mb-3">Experiments</h4>
-                <ul className="space-y-2 text-sm text-ink">
-                  <li>
-                    <button
-                      onClick={openChatWidget}
-                      className="hover:text-sepia transition-colors text-left cursor-pointer"
-                    >
-                      Talk to my AI
-                    </button>
-                  </li>
-                  <li>
-                    <Link
-                      to="/projects/puja-map"
-                      className="hover:text-sepia transition-colors"
-                    >
-                      Puja-Map
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      to="/projects/weather-gpt"
-                      className="hover:text-sepia transition-colors"
-                    >
-                      WeatherGPT
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="text-xs italic text-sepia mb-3">Elsewhere</h4>
-                <ul className="space-y-2 text-sm text-ink">
-                  <li>
-                    <a
-                      href="https://x.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-sepia transition-colors"
-                    >
-                      X
-                    </a>
-                  </li>
-                  <li>
-                    <a
-                      href="https://github.com/Kallol-JU"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-sepia transition-colors"
-                    >
-                      GitHub
-                    </a>
-                  </li>
-                  <li>
-                    <a
-                      href="https://linkedin.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-sepia transition-colors"
-                    >
-                      LinkedIn
-                    </a>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
+      {/* Main Page Content */}
       <main className="flex-1 w-full max-w-2xl mx-auto px-6 py-6">
         {children || <Outlet />}
       </main>
 
       {/* Editorial Footer */}
-      <footer className="w-full max-w-2xl mx-auto px-6 pt-16 pb-12 text-center">
-        <div className="w-10 border-t border-stone-300/80 mx-auto mb-8" />
-        <p className="text-sm text-sepia mb-3">Kallol&apos;s Garden</p>
+      <footer className="w-full max-w-2xl mx-auto px-6 pt-12 pb-10 text-center">
+        <div className="w-10 border-t border-[#8c6d46]/35 mx-auto mb-6" />
 
-        <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs italic text-muted mb-4">
-          <Link to="/writings" className="hover:text-sepia transition-colors">
-            Writings
-          </Link>
-          <Link to="/projects" className="hover:text-sepia transition-colors">
-            Projects
-          </Link>
-          <Link to="/library" className="hover:text-sepia transition-colors">
-            Library
-          </Link>
-          <Link to="/timeline" className="hover:text-sepia transition-colors">
-            Timeline
-          </Link>
-          <Link to="/list100" className="hover:text-sepia transition-colors">
-            List 100
-          </Link>
-          <Link to="/resume" className="hover:text-sepia transition-colors">
-            Resume
-          </Link>
-        </div>
+        <p className="text-sm text-[#8c6d46] mb-3">Kallol&apos;s Garden</p>
 
-        <p className="text-[11px] italic text-muted/80">
+        <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs italic text-[#1c1917]/80 mb-4">
+          {NAV_ITEMS.map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
+              className="hover:text-[#8c6d46] transition-colors"
+            >
+              {item.title}
+            </Link>
+          ))}
+        </nav>
+
+        <p className="text-[11px] italic text-[#6b665f]">
           got an ai agent? give it{" "}
           <a
             href="/llms.txt"
             target="_blank"
             rel="noopener noreferrer"
-            className="underline decoration-stone-300 hover:text-sepia transition-colors"
+            className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] transition-colors"
           >
             this
           </a>{" "}
@@ -267,7 +136,206 @@ export default function Layout({ children }) {
         </p>
       </footer>
 
-      <ChatWidget />
+      {/* --- FULL-SCREEN FROSTED EDITORIAL INDEX OVERLAY --- */}
+      <div
+        aria-hidden={!menuOpen}
+        className={`fixed inset-0 z-50 transition-all duration-300 ease-out ${
+          menuOpen
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none"
+        }`}
+      >
+        {/* Translucent Warm-Paper Frosted Backdrop */}
+        <div
+          onClick={() => setMenuOpen(false)}
+          className="absolute inset-0 bg-[#fbfaf8]/90 backdrop-blur-md"
+        />
+
+        {/* Subtle Oversized Ghost Watermark on Hover (like mentor's overlay) */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-end pr-8 sm:pr-24 overflow-hidden select-none">
+          <span
+            className={`font-serif text-6xl sm:text-8xl md:text-9xl italic text-[#8c6d46]/[0.07] transition-all duration-500 ease-out ${
+              hoveredItem
+                ? "opacity-100 translate-y-0 scale-100"
+                : "opacity-0 translate-y-3 scale-95"
+            }`}
+          >
+            {hoveredItem || ""}
+          </span>
+        </div>
+
+        {/* Overlay Scrollable Container */}
+        <div className="relative z-10 h-full overflow-y-auto">
+          <div className="w-full max-w-3xl mx-auto px-6 pt-8 pb-14">
+            {/* Overlay Top Bar */}
+            <div className="flex items-center justify-between mb-12 sm:mb-14">
+              <Link
+                to="/"
+                onClick={() => setMenuOpen(false)}
+                className="text-lg font-normal tracking-tight text-[#1c1917] hover:text-[#8c6d46] transition-colors"
+              >
+                Kallol
+              </Link>
+
+              <button
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close site index"
+                className="p-2 -mr-2 text-[#6b665f] hover:text-[#1c1917] transition-all duration-300 hover:rotate-90 cursor-pointer"
+              >
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            {/* Numbered Editorial Navigation Rows (01 - 06) */}
+            <div className="max-w-xl mx-auto">
+              <nav className="space-y-6 sm:space-y-7">
+                {NAV_ITEMS.map((item, idx) => {
+                  const isCurrent = location.pathname === item.path;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onMouseEnter={() => setHoveredItem(item.title)}
+                      onMouseLeave={() => setHoveredItem(null)}
+                      style={{
+                        transitionDelay: menuOpen ? `${idx * 35}ms` : "0ms",
+                      }}
+                      className={`group flex items-baseline justify-between gap-4 transition-all duration-300 ${
+                        menuOpen
+                          ? "opacity-100 translate-y-0"
+                          : "opacity-0 translate-y-2"
+                      }`}
+                    >
+                      <div className="flex items-baseline gap-5 sm:gap-7">
+                        <span
+                          className={`text-[11px] italic font-serif transition-colors duration-300 ${
+                            isCurrent
+                              ? "text-[#8c6d46]"
+                              : "text-[#6b665f]/70 group-hover:text-[#8c6d46]"
+                          }`}
+                        >
+                          {item.num}
+                        </span>
+
+                        <div className="transition-transform duration-300 ease-out group-hover:translate-x-2">
+                          <h2
+                            className={`text-2xl sm:text-[28px] font-normal leading-tight transition-colors duration-300 ${
+                              isCurrent
+                                ? "text-[#8c6d46]"
+                                : "text-[#1c1917] group-hover:text-[#8c6d46]"
+                            }`}
+                          >
+                            {item.title}
+                          </h2>
+                          <p className="text-xs italic text-[#6b665f] mt-1">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Subtle Gliding Arrow on Hover */}
+                      <span className="text-sm text-[#8c6d46] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 ease-out">
+                        →
+                      </span>
+                    </Link>
+                  );
+                })}
+              </nav>
+
+              {/* Hairline Divider */}
+              <div className="border-t border-stone-200/80 my-10" />
+
+              {/* Bottom Two-Column Directory: Experiments & Elsewhere */}
+              <div className="grid grid-cols-2 gap-8 pl-9 sm:pl-12 text-xs">
+                <div>
+                  <h3 className="italic text-[#8c6d46] mb-3.5 font-normal">
+                    Experiments
+                  </h3>
+                  <ul className="space-y-2.5 text-[#1c1917]/85">
+                    <li>
+                      <button
+                        onClick={() => {
+                          setMenuOpen(false);
+                          if (onOpenAI) {
+                            onOpenAI();
+                          } else {
+                            window.dispatchEvent(
+                              new CustomEvent("open-garden-ai"),
+                            );
+                          }
+                        }}
+                        className="group inline-flex items-center gap-1.5 hover:text-[#8c6d46] transition-colors cursor-pointer"
+                      >
+                        <span className="w-1 h-1 rounded-full bg-[#8c6d46] opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <span className="group-hover:translate-x-0.5 transition-transform">
+                          Talk to my AI
+                        </span>
+                      </button>
+                    </li>
+                    <li>
+                      <Link
+                        to="/projects/puja-map"
+                        className="group inline-flex items-center gap-1.5 hover:text-[#8c6d46] transition-colors"
+                      >
+                        <span className="w-1 h-1 rounded-full bg-[#8c6d46] opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <span className="group-hover:translate-x-0.5 transition-transform">
+                          Puja-Map
+                        </span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        to="/projects/doctor-strange-portal"
+                        className="group inline-flex items-center gap-1.5 hover:text-[#8c6d46] transition-colors"
+                      >
+                        <span className="w-1 h-1 rounded-full bg-[#8c6d46] opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <span className="group-hover:translate-x-0.5 transition-transform">
+                          Dr. Strange AR
+                        </span>
+                      </Link>
+                    </li>
+                  </ul>
+                </div>
+
+                <div>
+                  <h3 className="italic text-[#8c6d46] mb-3.5 font-normal">
+                    Elsewhere
+                  </h3>
+                  <ul className="space-y-2.5 text-[#1c1917]/85">
+                    {ELSEWHERE_LINKS.map((ext) => (
+                      <li key={ext.label}>
+                        <a
+                          href={ext.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group inline-flex items-center gap-1.5 hover:text-[#8c6d46] transition-colors"
+                        >
+                          <span className="w-1 h-1 rounded-full bg-[#8c6d46] opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <span className="group-hover:translate-x-0.5 transition-transform">
+                            {ext.label}
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
