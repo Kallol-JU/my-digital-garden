@@ -4,9 +4,13 @@
 @tailwind components;
 @tailwind utilities; */
 
-body {
-  background-color: #fbfaf8;
-  background-image: radial-gradient(#dcd8d0 1.25px, transparent 1.25px);
-  background-size: 28px 28px;
-  color: #1c1917;
+@layer base {
+  body {
+    background-color: #fbfaf8;
+    background-image: radial-gradient(#dcd8d0 1.25px, transparent 1.25px);
+    background-size: 28px 28px;
+    color: #1c1917;
+    font-family: "Newsreader", Georgia, serif;
+    -webkit-font-smoothing: antialiased;
+  }
 }

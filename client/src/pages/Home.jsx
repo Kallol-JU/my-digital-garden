@@ -1,142 +1,407 @@
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+import axios from "axios";
 import InteractiveSprout from "../components/InteractiveSprout";
+import InteractiveRobot from "../components/InteractiveRobot";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
+
+const formatMonthYear = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+
+const formatShortDate = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
+// Extracts the first markdown image URL from project content for the preview card
+const extractFirstImage = (markdown = "") => {
+  const match = markdown.match(/!\[[^\]]*\]\(([^)]+)\)/);
+  return match ? match[1] : null;
+};
 
 export default function Home() {
+  const [writings, setWritings] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [timeline, setTimeline] = useState([]);
+  const [books, setBooks] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchAll = async () => {
+      try {
+        const [wRes, pRes, tRes, bRes] = await Promise.allSettled([
+          axios.get(`${API_URL}/writings`),
+          axios.get(`${API_URL}/projects`),
+          axios.get(`${API_URL}/timeline`),
+          axios.get(`${API_URL}/books`),
+        ]);
+
+        if (wRes.status === "fulfilled") setWritings(wRes.value.data || []);
+        if (pRes.status === "fulfilled") setProjects(pRes.value.data || []);
+        if (tRes.status === "fulfilled") setTimeline(tRes.value.data || []);
+        if (bRes.status === "fulfilled") setBooks(bRes.value.data || []);
+      } catch (err) {
+        console.error("Failed to load homepage data:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAll();
+  }, []);
+
   return (
-    <div className="animate-fade-in max-w-[650px] pt-12 pb-20">
-      <h1 className="text-3xl font-bold mb-6 text-gray-900 flex items-center">
-        Kallol's Garden
-        <InteractiveSprout size={44} />
-      </h1>
+    <div className="space-y-20 pb-8">
+      {/* 1. HERO SECTION */}
+      <section className="pt-4 sm:pt-8">
+        <div className="flex flex-col sm:flex-row items-center sm:items-center gap-8 sm:gap-12">
+          {/* Left Interactive Mascot / Sprout */}
+          {/* <div className="w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center shrink-0">
+            <InteractiveSprout />
+          </div> */}
 
-      <div className="space-y-4 text-[15px] text-gray-500 leading-relaxed mb-16">
-        <p>
-          Notes, projects, and loose thoughts from my time as a final year CSE
-          student, my work exploring the MERN stack, and things I build on my
-          own.
-        </p>
-        <p>Mostly full-stack web development, machine learning, and ai.</p>
-      </div>
-
-      <div className="mb-14">
-        <h2 className="text-[11px] font-bold tracking-widest text-gray-500 uppercase mb-6">
-          Around Here
-        </h2>
-        <ul className="space-y-5 text-[15px]">
-          <li>
-            <Link to="/writings" className="group flex items-center">
-              <span className="text-blue-600">/writings</span>
-              <span className="text-gray-500 ml-2">
-                — blogs, shower thoughts, rants
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/projects" className="group flex items-center">
-              <span className="text-blue-600">/projects</span>
-              <span className="text-gray-500 ml-2">
-                — experiments and builds
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/timeline" className="group flex items-center">
-              <span className="text-blue-600">/timeline</span>
-              <span className="text-gray-500 ml-2">
-                — progress and milestones
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/list100" className="group flex items-center">
-              <span className="text-blue-600">/list100</span>
-              <span className="text-gray-500 ml-2">— goals and wishes</span>
-            </Link>
-          </li>
-          <div className="flex items-baseline gap-2">
-            <Link
-              to="/library"
-              className="text-blue-600 hover:underline font-normal"
-            >
-              /library
-            </Link>
-            <span className="text-gray-500">
-              — books I&apos;m reading and have read
-            </span>
+          {/* Left Interactive 3D Robot */}
+          <div className="flex items-center justify-center shrink-0">
+            <InteractiveRobot />
           </div>
-        </ul>
-      </div>
 
-      <div className="mb-16">
-        <h2 className="text-[11px] font-bold tracking-widest text-gray-500 uppercase mb-6">
-          Elsewhere
-        </h2>
-        <div className="flex gap-5 text-gray-400">
-          {/* X / Twitter */}
+          {/* Right Bio */}
+          <div className="text-center sm:text-left">
+            <h1 className="text-4xl sm:text-5xl font-normal tracking-tight text-ink mb-4">
+              Kallol
+            </h1>
+            <div className="space-y-1.5 text-sm sm:text-[15px] leading-relaxed text-ink/90">
+              <p>I like I like robots and AI.</p>
+              <p>
+                Final year CSE student at{" "}
+                <a
+                  href="https://gcect.ac.in/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-stone-300 underline-offset-4 hover:text-sepia hover:decoration-sepia transition-colors"
+                >
+                  GCECT, Kolkata
+                </a>
+                .
+              </p>
+              <p>
+                Previously at{" "}
+                <span className="underline decoration-stone-300 underline-offset-4">
+                  InAmigos Foundation
+                </span>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Social Icon Row */}
+        <div className="mt-8 flex items-center justify-center gap-7 text-sepia">
           <a
             href="https://x.com/KallolM69942175"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-gray-900 transition-colors"
+            aria-label="X"
+            className="hover:text-ink transition-colors"
           >
-            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+            <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
               <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
             </svg>
           </a>
-          {/* Instagram */}
+          <a
+            href="https://www.linkedin.com/in/kallol-mukherjee-444124389"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="LinkedIn"
+            className="hover:text-ink transition-colors"
+          >
+            <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+              <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+            </svg>
+          </a>
           <a
             href="https://www.instagram.com/whomukherjee/"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-gray-900 transition-colors"
+            aria-label="Instagram"
+            className="hover:text-ink transition-colors"
           >
-            <svg className="w-[18px] h-[18px] fill-current" viewBox="0 0 24 24">
-              <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z" />
+            <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+              <path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2m-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.39 5.61 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.61 18.39 4 16.4 4H7.6m9.65 1.5a1.25 1.25 0 0 1 1.25 1.25A1.25 1.25 0 0 1 17.25 8 1.25 1.25 0 0 1 16 6.75a1.25 1.25 0 0 1 1.25-1.25M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3z" />
             </svg>
           </a>
-          {/* LinkedIn */}
-          <a
-            href="https://www.linkedin.com/in/kallol-mukherjee-444124389/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-gray-900 transition-colors"
-          >
-            <svg className="w-[17px] h-[17px] fill-current" viewBox="0 0 24 24">
-              <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-            </svg>
-          </a>
-          {/* GitHub */}
           <a
             href="https://github.com/Kallol-JU"
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-gray-900 transition-colors"
+            aria-label="GitHub"
+            className="hover:text-ink transition-colors"
           >
-            <svg className="w-[17px] h-[17px] fill-current" viewBox="0 0 24 24">
-              <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
+            <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+              <path d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2z" />
             </svg>
           </a>
         </div>
-      </div>
+      </section>
 
-      <hr className="border-gray-100 mb-6" />
+      {/* 2. SELECTED WRITING SECTION */}
+      <section>
+        <div className="w-8 border-t border-sepia/40 mb-3" />
+        <h2 className="text-2xl italic font-normal text-sepia">
+          Selected writing{" "}
+          <span className="not-italic text-xs font-sans text-muted/70">
+            ({writings.length})
+          </span>
+        </h2>
+        <p className="text-xs italic text-muted mt-1 mb-8">
+          Random thoughts and blogs — written by me.
+        </p>
 
-      <p className="text-[13px] text-gray-500">
-        got an ai agent? give it{" "}
-        <a
-          href="/llms.txt"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-600 hover:underline"
-        >
-          this
-        </a>{" "}
-        and ask about me or read my resume{" "}
-        <Link to="/resume" className="text-blue-600 hover:underline">
-          here
-        </Link>
-        .
-      </p>
+        {loading ? (
+          <p className="text-xs italic text-muted">Loading writings...</p>
+        ) : (
+          <div className="space-y-7">
+            {writings.slice(0, 3).map((post) => (
+              <Link
+                key={post.slug}
+                to={`/writings/${post.slug}`}
+                className="group block"
+              >
+                <h3 className="text-xl font-normal text-ink group-hover:text-sepia transition-colors">
+                  {post.title}
+                </h3>
+                {post.description && (
+                  <p className="text-sm text-ink/75 mt-1">{post.description}</p>
+                )}
+                <span className="inline-block text-xs italic text-sepia/80 mt-1.5">
+                  {formatShortDate(post.date || post.createdAt)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-7">
+          <Link
+            to="/writings"
+            className="text-xs italic text-sepia hover:text-ink transition-colors"
+          >
+            All writings →
+          </Link>
+        </div>
+      </section>
+
+      {/* 3. PROJECTS SECTION */}
+      <section>
+        <div className="w-8 border-t border-sepia/40 mb-3" />
+        <h2 className="text-2xl italic font-normal text-sepia">
+          Projects{" "}
+          <span className="not-italic text-xs font-sans text-muted/70">
+            ({projects.length})
+          </span>
+        </h2>
+        <p className="text-xs italic text-muted mt-1 mb-8">
+          Logs of experiments and builds.
+        </p>
+
+        <div className="space-y-9">
+          {projects.slice(0, 3).map((project) => {
+            const previewImg = extractFirstImage(project.content);
+            return (
+              <Link
+                key={project.slug}
+                to={`/projects/${project.slug}`}
+                className="group flex flex-col sm:flex-row gap-5 items-start"
+              >
+                {/* Thumbnail */}
+                <div className="w-full sm:w-44 aspect-[16/10] rounded-[3px] border border-stone-200/80 bg-white overflow-hidden shrink-0 shadow-sm">
+                  {previewImg ? (
+                    <img
+                      src={previewImg}
+                      alt={project.title}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs italic text-muted bg-stone-50">
+                      {project.title}
+                    </div>
+                  )}
+                </div>
+
+                {/* Details */}
+                <div className="flex-1">
+                  <span className="text-[11px] italic text-sepia/80 block mb-0.5">
+                    {formatMonthYear(project.createdAt)}
+                  </span>
+                  <h3 className="text-xl font-normal text-ink group-hover:text-sepia transition-colors">
+                    {project.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-ink/75 mt-1 leading-relaxed">
+                    {project.description}
+                  </p>
+                  {Array.isArray(project.techStack) &&
+                    project.techStack.length > 0 && (
+                      <p className="text-[11px] italic text-muted/80 mt-2">
+                        {project.techStack.join(" · ")}
+                      </p>
+                    )}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+
+        <div className="mt-8">
+          <Link
+            to="/projects"
+            className="text-xs italic text-sepia hover:text-ink transition-colors"
+          >
+            All projects →
+          </Link>
+        </div>
+      </section>
+
+      {/* 4. UPDATES (TIMELINE) SECTION */}
+      <section>
+        <div className="w-8 border-t border-sepia/40 mb-3" />
+        <h2 className="text-2xl italic font-normal text-sepia">Updates</h2>
+        <p className="text-xs italic text-muted mt-1 mb-8">
+          Big and small updates from my life.
+        </p>
+
+        <div className="space-y-0">
+          {timeline.slice(0, 4).map((event, idx, arr) => {
+            const isFirst = idx === 0;
+            const isLast = idx === arr.length - 1;
+            return (
+              <div key={event._id} className="flex items-stretch gap-5">
+                {/* Date column */}
+                <div className="w-16 shrink-0 text-xs italic text-sepia/80 pt-0.5">
+                  {formatMonthYear(event.date)}
+                </div>
+
+                {/* Vertical line + Node */}
+                <div className="relative flex flex-col items-center">
+                  <span
+                    className={`w-2 h-2 rounded-full mt-1.5 z-10 ${
+                      isFirst
+                        ? "bg-sepia"
+                        : "bg-[#fbfaf8] border border-sepia/70"
+                    }`}
+                  />
+                  {!isLast && (
+                    <span className="w-[1px] flex-1 bg-stone-300/80 my-0.5" />
+                  )}
+                </div>
+
+                {/* Event text */}
+                <div className="pb-6 flex-1">
+                  <div className="text-sm sm:text-[15px] text-ink">
+                    {event.link ? (
+                      <a
+                        href={event.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-sepia transition-colors"
+                      >
+                        {event.title}{" "}
+                        <span className="text-sepia/70 text-xs">↗</span>
+                      </a>
+                    ) : (
+                      event.title
+                    )}
+                  </div>
+                  {event.description && (
+                    <p className="text-xs text-muted mt-0.5">
+                      {event.description}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-3">
+          <Link
+            to="/timeline"
+            className="text-xs italic text-sepia hover:text-ink transition-colors"
+          >
+            Full timeline →
+          </Link>
+        </div>
+      </section>
+
+      {/* 5. LIBRARY PREVIEW SECTION */}
+      {books.length > 0 && (
+        <section>
+          <div className="w-8 border-t border-sepia/40 mb-3" />
+          <h2 className="text-2xl italic font-normal text-sepia">Library</h2>
+          <p className="text-xs italic text-muted mt-1 mb-8">
+            The latest books on my shelf.
+          </p>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-8">
+            {books.slice(0, 4).map((book) => (
+              <a
+                key={book._id}
+                href={book.goodreadsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex flex-col text-left"
+              >
+                <div className="pb-2 border-b border-stone-200">
+                  <div className="w-full aspect-[2/3] overflow-visible">
+                    <img
+                      src={book.coverUrl}
+                      alt={book.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover rounded-[2px] shadow-md transition-all duration-300 ease-out origin-bottom-left group-hover:-translate-y-1.5 group-hover:translate-x-1 group-hover:rotate-2 group-hover:shadow-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2.5">
+                  <span className="flex items-center gap-1.5 text-[11px] italic text-muted">
+                    {book.status === "reading" ? (
+                      <>
+                        <span className="inline-block w-2 h-2 rounded-full border border-neutral-500 bg-gradient-to-r from-neutral-600 from-50% to-transparent to-50%" />
+                        Reading
+                      </>
+                    ) : book.status === "read" ? (
+                      <>✓ Read</>
+                    ) : (
+                      <>- {book.subStatus || "Gave up"}</>
+                    )}
+                  </span>
+                  <h3 className="mt-1 text-sm text-ink group-hover:text-sepia transition-colors leading-snug">
+                    {book.title}
+                  </h3>
+                  <p className="text-xs italic text-muted mt-0.5">
+                    {book.author}
+                  </p>
+                </div>
+              </a>
+            ))}
+          </div>
+
+          <div className="mt-8">
+            <Link
+              to="/library"
+              className="text-xs italic text-sepia hover:text-ink transition-colors"
+            >
+              The whole library →
+            </Link>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
