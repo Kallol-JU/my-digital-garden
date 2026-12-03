@@ -1,248 +1,274 @@
-// src/pages/Resume.jsx
-const PDF_URL = "/Kallol_resume.pdf";
-
-const links = [
-  { label: "email", href: "mailto:mukherjeekallol42@gmail.com" },
-  { label: "kall0l.me", href: "https://kall0l.me" },
-  { label: "github", href: "https://github.com/Kallol-JU" },
-  {
-    label: "linkedin",
-    href: "https://www.linkedin.com/in/kallol-mukherjee-444124389/",
-  },
-  { label: "@KallolM69942175", href: "https://x.com/KallolM69942175" },
-];
-
-// Fill in `github` / `live` with your real repo + deployment URLs.
-// Links with an empty string are hidden automatically.
-const projects = [
-  {
-    name: "WeatherGPT",
-    stack:
-      "React, Node.js, Express.js, MongoDB, Socket.IO, Gemini AI, Twilio, MapTiler, OpenWeather API",
-    github: "",
-    live: "",
-    points: [
-      "An AI-powered weather forecasting and disaster management platform for smart city monitoring and climate analytics.",
-      "Real-time alerts through Twilio SMS and Web Push, synced with OpenWeather and MapTiler reverse geocoding.",
-      "Gemini Flash powers localized climate insights, with voice interaction for rural, low-connectivity access.",
-      "MERN backend with Socket.IO streaming live meteorological data.",
-    ],
-  },
-  {
-    name: "Finder",
-    stack: "HTML, CSS, JavaScript, MongoDB, EJS, Node.js, Cloudinary",
-    github: "",
-    live: "",
-    points: [
-      "A full-stack hotel and resort platform with booking, reviews, ratings and property management.",
-      "MVC architecture with scalable routing and server-side rendering.",
-      "Cloudinary for image uploads and MapTiler for interactive maps.",
-    ],
-  },
-  {
-    name: "Collab-on-Canvas",
-    stack:
-      "React, Tailwind CSS, HTML5 Canvas, Node.js, Express.js, Socket.IO, Vite",
-    github: "",
-    live: "",
-    points: [
-      "A real-time collaborative whiteboard with private solo drawing and room-based multi-user sessions.",
-      "Canvas drawing with colors, brush controls, eraser and image download.",
-      "Socket.IO room management, live drawing sync and canvas history sync, deployed on Render.",
-    ],
-  },
-];
-
-const skills = [
-  ["Languages", "C/C++, Java, JavaScript, SQL, NoSQL, HTML/CSS"],
-  ["Frameworks", "React, Node.js, Express.js, Socket.IO, Tailwind CSS"],
-  ["Databases & cloud", "MongoDB, Cloudinary"],
-  ["Tools", "Git, GitHub, VS Code, Figma, Linux/Unix"],
-  [
-    "Core areas",
-    "Data Structures & Algorithms, Full-Stack Web Development, Competitive Programming",
-  ],
-];
-
-const achievements = [
-  "Solved 100+ problems on LeetCode and Codeforces",
-  "GMR 167 in JELET, 99 percentile (top 0.596%)",
-  "1st place at the NCP-ROBO competition",
-];
-
-const certifications = [
-  "DELTA Web Developer Bootcamp 2025",
-  "ALPHA Competitive Programmer Bootcamp 2026",
-  "NPTEL Soft Skill Development",
-  "NPTEL Database Management System",
-  "Udemy: Mastering Data Structures and Algorithms using C and C++ (Abdul Bari)",
-];
-
-const linkCls =
-  "underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700 hover:text-gray-900 transition-colors";
-
-function Section({ title, children }) {
-  return (
-    <section className="py-6 border-t border-gray-100 first:border-t-0 first:pt-0">
-      <h2 className="text-[11px] font-bold tracking-widest text-gray-500 uppercase mb-4">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
+import { Link } from "react-router-dom";
 
 export default function Resume() {
   return (
-    <div className="animate-fade-in max-w-2xl pt-12 pb-20">
-      {/* Page header */}
-      <div className="flex items-start justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-bold mb-2 text-gray-900">Resume</h1>
-          <p className="text-sm text-gray-500">
-            Resumes are useless... I'd rather tell you my story.
-          </p>
-        </div>
+    <article className="pb-16 text-[#1c1917]">
+      {/* 1. Centered Narrative Header */}
+      <header className="text-center pt-2 mb-12">
+        <p className="text-xs italic text-[#8c6d46] mb-2">
+          Resumes are useless... I&apos;d rather tell you my story.
+        </p>
+
         <a
-          href={PDF_URL}
+          href="/resume.pdf"
           target="_blank"
           rel="noopener noreferrer"
-          download
-          className="shrink-0 text-xs text-blue-600 border border-gray-200 rounded-full px-3 py-1.5 hover:bg-gray-50 transition-colors"
+          className="inline-block text-xs italic text-[#6b665f] underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
         >
           Download PDF
         </a>
-      </div>
 
-      {/* Resume card */}
-      <article className="border border-gray-200 rounded-lg bg-white/60 px-6 sm:px-9 py-8 text-[14px] leading-relaxed text-gray-700">
-        {/* Identity */}
-        <header className="pb-6">
-          <h2 className="text-xl font-bold text-gray-900">Kallol Mukherjee</h2>
-          <p className="text-gray-500 mt-1">
-            I work somewhere between design, engineering, and figuring out how
-            people should actually interact with intelligent systems.
-          </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[13px] text-gray-500">
-            {links.map((l) => (
-              <a
-                key={l.label}
-                href={l.href}
-                target={l.href.startsWith("mailto") ? undefined : "_blank"}
-                rel="noopener noreferrer"
-                className={linkCls}
+        <h1 className="text-3xl sm:text-[42px] font-normal tracking-tight text-[#1c1917] mt-7 mb-3">
+          Kallol Mukherjee
+        </h1>
+
+        <p className="text-xs sm:text-sm italic text-[#1c1917]/80 max-w-md mx-auto leading-relaxed">
+          I build robots, and try to get AI models to do more with less.
+          <br />
+          Currently a bachelor’s student at Gcect Kolkata, previously a backend
+          engineer at Solacc and InAmigos.
+        </p>
+
+        {/* Inline Contact Links */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs italic text-[#6b665f]">
+          <a
+            href="mailto:kallol@kall0l.me"
+            className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+          >
+            email
+          </a>
+          <span>·</span>
+          <a
+            href="https://kall0l.me"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+          >
+            kall0l.me
+          </a>
+          <span>·</span>
+          <a
+            href="https://github.com/Kallol-JU"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+          >
+            github
+          </a>
+          <span>·</span>
+          <a
+            href="https://x.com/KallolM69942175"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+          >
+            @KallolM
+          </a>
+        </div>
+
+        <div className="w-10 border-t border-[#8c6d46]/40 mx-auto mt-9" />
+      </header>
+
+      {/* 2. Opening Drop-Cap Reflection */}
+      <section className="text-[15.5px] sm:text-[16.5px] leading-[1.85] text-[#1c1917]/90">
+        <p>
+          <span className="float-left font-serif text-5xl sm:text-[54px] leading-[0.82] pr-3 pt-1 text-[#8c6d46]">
+            M
+          </span>
+          ost of what I build starts with a simple frustration: a tool that
+          feels heavier than it needs to be, or a problem someone around me runs
+          into every day. Whether I&apos;m designing an interface, wiring up a
+          backend, or training a model, I like stripping away the noise until
+          the underlying logic feels obvious and effortless to use.
+        </p>
+      </section>
+
+      {/* 3. What I'm working on now */}
+      <section className="mt-14">
+        <div className="w-7 border-t border-[#8c6d46]/40 mb-3" />
+        <h2 className="text-xl sm:text-[22px] italic font-normal text-[#8c6d46] mb-6">
+          What I&apos;m working on now
+        </h2>
+
+        <div className="space-y-8 text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90">
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1.5">
+              Clinical machine learning &amp; model interpretability{" "}
+              <span className="text-xs italic text-[#8c6d46]/75 ml-1.5">
+                final-year research
+              </span>
+            </h3>
+            <p>
+              For my undergraduate thesis, I&apos;m studying how classical
+              statistical models and gradient-boosted trees behave on small,
+              high-stakes clinical datasets—comparing calibration, feature
+              attribution, and reliability where a black-box prediction
+              isn&apos;t good enough.
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1.5">
+              Small, quiet utilities for everyday friction{" "}
+              <span className="text-xs italic text-[#8c6d46]/75 ml-1.5">
+                tinkering
+              </span>
+            </h3>
+            <p>
+              Alongside systems coursework and competitive programming, I spend
+              weekends building lightweight browser tools—from Web Bluetooth
+              utilities that revive discontinued hardware to real-time bilingual
+              caption overlays for online lectures.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Before this, building Solacc */}
+      <section className="mt-14">
+        <div className="w-7 border-t border-[#8c6d46]/40 mb-3" />
+        <h2 className="text-xl sm:text-[22px] italic font-normal text-[#8c6d46] mb-5">
+          Before this, building Solacc
+        </h2>
+
+        <p className="text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90">
+          I teamed up with a childhood friend to build{" "}
+          <span className="text-[#1c1917] font-normal">Solacc</span>, a platform
+          focused on mock online assessments and end-to-end interview
+          preparation. We wanted to recreate the real pressure and pacing of
+          technical hiring rounds so students could practice under realistic
+          conditions and walk into interviews with clarity and confidence.
+        </p>
+      </section>
+
+      {/* 5. Earlier, at InAmigos Foundation */}
+      <section className="mt-14">
+        <div className="w-7 border-t border-[#8c6d46]/40 mb-3" />
+        <h2 className="text-xl sm:text-[22px] italic font-normal text-[#8c6d46] mb-5">
+          Earlier, at InAmigos Foundation
+        </h2>
+
+        <p className="text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90">
+          At InAmigos Foundation, I worked on building responsive React
+          interfaces and integrating the Gemini API to generate personalized
+          recommendations for visitors. A big part of the work was observing how
+          real users moved through the site, instrumenting lightweight
+          interaction tracking, and smoothing out subtle frontend rough edges so
+          the experience felt cohesive across devices.
+        </p>
+      </section>
+
+      {/* 5. Things I've built */}
+      <section className="mt-14">
+        <div className="w-7 border-t border-[#8c6d46]/40 mb-3" />
+        <h2 className="text-xl sm:text-[22px] italic font-normal text-[#8c6d46] mb-4">
+          Things I&apos;ve built
+        </h2>
+
+        <p className="text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90 mb-8">
+          Outside coursework I tend to build whenever a problem feels personal
+          or an interaction could be simpler.
+        </p>
+
+        <div className="space-y-8 text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90">
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1">
+              <Link
+                to="/projects/prepgate"
+                className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
               >
-                {l.label}
-              </a>
-            ))}
-          </div>
-        </header>
-
-        <Section title="Education">
-          <div className="flex justify-between gap-4">
-            <p className="text-gray-900 font-semibold">
-              B.E. in Computer Science and Engineering
+                PrepGate
+              </Link>
+            </h3>
+            <p>
+              A distraction-free GATE CSE mock test environment built to feel
+              familiar, fast, and accessible without paywalls—complete with
+              previous-year papers, timed full-length tests, and a faithful
+              scientific virtual calculator.
             </p>
-            <span className="text-gray-500 shrink-0">May 2027</span>
           </div>
-          <p className="text-gray-500">CGPA 9.67</p>
-        </Section>
 
-        <Section title="Experience">
-          <div className="flex justify-between gap-4">
-            <p className="text-gray-900 font-semibold">
-              AI Web Developer Intern, InAmigos Foundation
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1">
+              <Link
+                to="/projects/puja-map"
+                className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+              >
+                Puja-Map
+              </Link>
+            </h3>
+            <p>
+              Standard maps struggle with temporary local landmarks during
+              Kolkata&apos;s Durga Puja. I mapped 33 venues around Kalighat and
+              built a custom Mapbox navigator with live GPS tracking and
+              automatic off-route recalculation that helped over a thousand
+              visitors find their way.
             </p>
-            <span className="text-gray-500 shrink-0">Jun – Aug 2026</span>
           </div>
-          <p className="text-gray-500 mb-2">Remote</p>
-          <ul className="list-disc pl-5 space-y-1.5 text-gray-600">
-            <li>
-              Built responsive React.js interfaces that work well across
-              devices.
-            </li>
-            <li>
-              Integrated the Google Gemini API for an AI recommendation feature
-              that generates personalized reasons to choose InAmigos.
-            </li>
-            <li>
-              Added user interaction tracking to understand engagement and
-              improve the site.
-            </li>
-            <li>
-              Found and fixed frontend bugs, UI inconsistencies and usability
-              issues.
-            </li>
-          </ul>
-        </Section>
 
-        <Section title="Projects">
-          <div className="space-y-6">
-            {projects.map((p) => (
-              <div key={p.name}>
-                <div className="flex items-baseline gap-3">
-                  <p className="text-gray-900 font-semibold">{p.name}</p>
-                  {p.github && (
-                    <a
-                      href={p.github}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`text-[13px] text-gray-500 ${linkCls}`}
-                    >
-                      github
-                    </a>
-                  )}
-                  {p.live && (
-                    <a
-                      href={p.live}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`text-[13px] text-gray-500 ${linkCls}`}
-                    >
-                      live
-                    </a>
-                  )}
-                </div>
-                <p className="text-[13px] text-gray-400 mb-2">{p.stack}</p>
-                <ul className="list-disc pl-5 space-y-1.5 text-gray-600">
-                  {p.points.map((pt) => (
-                    <li key={pt}>{pt}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1">
+              <Link
+                to="/projects/weather-gpt"
+                className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+              >
+                WeatherGPT
+              </Link>
+            </h3>
+            <p>
+              An AI weather companion that pairs live meteorological data and
+              interactive maps with plain-language forecasts and automated SMS
+              alerts when severe weather approaches.
+            </p>
           </div>
-        </Section>
 
-        <Section title="Skills">
-          <dl className="space-y-1.5">
-            {skills.map(([k, v]) => (
-              <div key={k} className="sm:flex gap-3">
-                <dt className="text-gray-900 font-semibold sm:w-36 shrink-0">
-                  {k}
-                </dt>
-                <dd className="text-gray-600">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </Section>
+          <div>
+            <h3 className="text-lg sm:text-xl font-normal text-[#1c1917] mb-1">
+              <Link
+                to="/projects/doctor-strange-portal"
+                className="underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+              >
+                Dr. Strange&apos;s superpowers
+              </Link>
+            </h3>
+            <p>
+              A real-time computer vision experiment using OpenCV and MediaPipe
+              that tracks hand landmarks through a webcam and renders glowing
+              geometric runes and portals in mid-air.
+            </p>
+          </div>
+        </div>
+      </section>
 
-        <Section title="Achievements">
-          <ul className="list-disc pl-5 space-y-1.5 text-gray-600">
-            {achievements.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ul>
-        </Section>
+      {/* 6. The thread through all of it */}
+      <section className="mt-14">
+        <div className="w-7 border-t border-[#8c6d46]/40 mb-3" />
+        <h2 className="text-xl sm:text-[22px] italic font-normal text-[#8c6d46] mb-5">
+          The thread through all of it
+        </h2>
 
-        <Section title="Certifications">
-          <ul className="list-disc pl-5 space-y-1.5 text-gray-600">
-            {certifications.map((c) => (
-              <li key={c}>{c}</li>
-            ))}
-          </ul>
-        </Section>
-      </article>
-    </div>
+        <div className="space-y-5 text-[15px] sm:text-[16px] leading-[1.82] text-[#1c1917]/90">
+          <p>
+            Looking back, everything I&apos;ve enjoyed building comes down to
+            understanding systems from first principles and turning them into
+            tools people genuinely want to use. Whether it&apos;s a
+            line-following robot, a competitive programming solution, or a web
+            app built for a friend or family member, the best part is seeing
+            something quiet and well-crafted work reliably in the real world.
+          </p>
+
+          <p>
+            If any of that overlaps with what you&apos;re working on,{" "}
+            <a
+              href="mailto:kallol@kall0l.me"
+              className="underline decoration-stone-300 underline-offset-4 text-[#1c1917] hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
+            >
+              say hi
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+    </article>
   );
 }
