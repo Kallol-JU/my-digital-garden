@@ -1,96 +1,188 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import axios from 'axios';
+import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
+import axios from "axios";
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080/api';
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
+
+const formatMonthYear = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+};
+
+// Automatically grabs coverImage/image field OR the first ![alt](url) image inside project markdown
+const getProjectPreview = (project) => {
+  if (project.coverImage) return project.coverImage;
+  if (project.image) return project.image;
+  if (typeof project.content === "string") {
+    const match = project.content.match(/!\[[^\]]*\]\(([^)]+)\)/);
+    if (match) return match[1];
+  }
+  return null;
+};
 
 export default function Projects() {
-    const [projects, setProjects] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [selectedTag, setSelectedTag] = useState('all');
-    const [currentPage, setCurrentPage] = useState(1);
-    const projectsPerPage = 5;
+  const [projects, setProjects] = useState([]);
+  const [selectedTag, setSelectedTag] = useState("all");
+  const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchProjects = async () => {
-            try {
-                const response = await axios.get(`${API_URL}/projects`);
-                setProjects(response.data);
-            } catch (error) {
-                console.error('Error fetching projects:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchProjects();
-    }, []);
+  useEffect(() => {
+    const fetchProjects = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/projects`);
+        const sorted = [...(res.data || [])].sort(
+          (a, b) =>
+            new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt),
+        );
+        setProjects(sorted);
+      } catch (err) {
+        console.error("Failed to load projects:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-    // Gather all unique tags from your projects database
-    const allTags = ['all', ...new Set(projects.flatMap(p => p.techStack || []))];
+    fetchProjects();
+  }, []);
 
-    // Strict filtering: matches 'all' or checks if the project's techStack includes the exact selected tag
-    const filteredProjects = selectedTag === 'all'
-        ? projects
-        : projects.filter(p => p.techStack && p.techStack.map(t => t.toLowerCase()).includes(selectedTag.toLowerCase()));
+  // Build unique lowercase tag list sorted alphabetically (matching mentor's tag cloud)
+  const allTags = useMemo(() => {
+    const tagSet = new Set();
+    projects.forEach((proj) => {
+      if (Array.isArray(proj.techStack)) {
+        proj.techStack.forEach((tag) => {
+          if (tag && tag.trim()) tagSet.add(tag.trim().toLowerCase());
+        });
+      }
+    });
+    return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+  }, [projects]);
 
-    const totalPages = Math.ceil(filteredProjects.length / projectsPerPage) || 1;
-    const indexOfLast = currentPage * projectsPerPage;
-    const indexOfFirst = indexOfLast - projectsPerPage;
-    const currentProjects = filteredProjects.slice(indexOfFirst, indexOfLast);
-
-    return (
-        <div className="animate-fade-in max-w-2xl">
-            <h1 className="text-3xl font-bold mb-2 text-gray-900">Projects</h1>
-            <p className="text-gray-600 mb-8">Notes and build logs from ongoing/finished projects.</p>
-
-            {/* Dynamic Category Filter Bar */}
-            <div className="flex flex-wrap gap-4 mb-12 text-sm">
-                {allTags.map(tag => (
-                    <button
-                        key={tag}
-                        onClick={() => { setSelectedTag(tag); setCurrentPage(1); }}
-                        className={`transition-colors capitalize ${selectedTag === tag ? 'text-gray-900 font-bold underline' : 'text-gray-400 hover:text-gray-700'}`}
-                    >
-                        {tag}
-                    </button>
-                ))}
-            </div>
-
-            {loading ? (
-                <p className="text-gray-400 text-sm">Loading projects...</p>
-            ) : (
-                <div className="space-y-12">
-                    {currentProjects.length === 0 ? (
-                        <p className="text-gray-400 text-sm">No projects found in this category.</p>
-                    ) : (
-                        currentProjects.map((project) => (
-                            <div key={project.slug} className="group">
-                                <Link to={`/projects/${project.slug}`} className="text-blue-600 hover:underline block text-lg mb-1 font-medium">
-                                    {project.title}
-                                </Link>
-                                <p className="text-gray-500 text-sm leading-relaxed">{project.description}</p>
-                            </div>
-                        ))
-                    )}
-
-                    {/* Pagination */}
-                    <div className="mt-20 pt-8 border-t border-gray-100 flex justify-between items-center text-sm">
-                        {currentPage > 1 ? (
-                            <button onClick={() => setCurrentPage(prev => prev - 1)} className="text-blue-600 hover:underline">
-                                ← Previous
-                            </button>
-                        ) : <div />}
-
-                        <span className="text-gray-400">Page {currentPage} of {totalPages}</span>
-
-                        {currentPage < totalPages ? (
-                            <button onClick={() => setCurrentPage(prev => prev + 1)} className="text-blue-600 hover:underline">
-                                Next →
-                            </button>
-                        ) : <div />}
-                    </div>
-                </div>
-            )}
-        </div>
+  const filteredProjects = useMemo(() => {
+    if (selectedTag === "all") return projects;
+    return projects.filter(
+      (proj) =>
+        Array.isArray(proj.techStack) &&
+        proj.techStack.some((t) => t && t.trim().toLowerCase() === selectedTag),
     );
+  }, [projects, selectedTag]);
+
+  return (
+    <div className="pb-12">
+      {/* Centered Header */}
+      <header className="text-center mb-10">
+        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-ink">
+          Projects{" "}
+          <span className="text-xs font-sans text-muted/70">
+            ({projects.length})
+          </span>
+        </h1>
+        <p className="text-xs sm:text-sm italic text-muted mt-2">
+          Logs of experiments and builds.
+        </p>
+        <div className="w-10 border-t border-sepia/40 mx-auto mt-6" />
+      </header>
+
+      {/* Centered Lowercase Italic Tag Filter */}
+      {allTags.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 max-w-xl mx-auto mb-14 text-xs italic">
+          <button
+            onClick={() => setSelectedTag("all")}
+            className={`pb-0.5 transition-colors cursor-pointer ${
+              selectedTag === "all"
+                ? "text-ink border-b border-sepia font-medium"
+                : "text-muted hover:text-sepia"
+            }`}
+          >
+            all
+          </button>
+
+          {allTags.map((tag) => {
+            const isActive = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                onClick={() => setSelectedTag(tag)}
+                className={`pb-0.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-ink border-b border-sepia font-medium"
+                    : "text-muted hover:text-sepia"
+                }`}
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Editorial Project List */}
+      {loading ? (
+        <p className="text-center text-xs italic text-muted">
+          Loading projects...
+        </p>
+      ) : filteredProjects.length === 0 ? (
+        <p className="text-center text-sm italic text-muted">
+          No projects found for this filter.
+        </p>
+      ) : (
+        <div className="space-y-12">
+          {filteredProjects.map((project) => {
+            const previewImg = getProjectPreview(project);
+            const tags = Array.isArray(project.techStack)
+              ? project.techStack.map((t) => t.trim().toLowerCase())
+              : [];
+
+            return (
+              <Link
+                key={project.slug}
+                to={`/projects/${project.slug}`}
+                className="group flex flex-col sm:flex-row gap-6 items-start"
+              >
+                {/* Left Thumbnail Column (maintains consistent column alignment even if no image) */}
+                <div className="w-full sm:w-48 shrink-0">
+                  {previewImg ? (
+                    <div className="w-full aspect-[16/10] rounded-[3px] border border-stone-200/80 bg-[#f4f1ea] overflow-hidden shadow-sm">
+                      <img
+                        src={previewImg}
+                        alt={project.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                    </div>
+                  ) : (
+                    <div className="hidden sm:block w-full aspect-[16/10] rounded-[3px] bg-stone-200/35" />
+                  )}
+                </div>
+
+                {/* Right Editorial Details Column */}
+                <div className="flex-1">
+                  <span className="block text-[11px] italic text-sepia/80 mb-1">
+                    {formatMonthYear(project.date || project.createdAt)}
+                  </span>
+
+                  <h2 className="text-xl sm:text-[22px] font-normal text-ink group-hover:text-sepia transition-colors leading-snug">
+                    {project.title}
+                  </h2>
+
+                  {project.description && (
+                    <p className="text-xs sm:text-sm text-ink/75 mt-1.5 leading-relaxed">
+                      {project.description}
+                    </p>
+                  )}
+
+                  {tags.length > 0 && (
+                    <p className="text-[11px] italic text-sepia/75 mt-2.5">
+                      {tags.join(" · ")}
+                    </p>
+                  )}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
