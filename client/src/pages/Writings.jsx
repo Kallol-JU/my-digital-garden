@@ -1,125 +1,157 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import axios from 'axios';
+import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
+import axios from "axios";
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080/api';
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
+
+const formatShortDate = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
+const getPostYear = (post) => {
+  const d = new Date(post.date || post.createdAt);
+  return Number.isNaN(d.getTime()) ? "2026" : String(d.getFullYear());
+};
 
 export default function Writings() {
-    const [groupedPosts, setGroupedPosts] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [currentPage, setCurrentPage] = useState(1);
-    const postsPerPage = 5;
+  const [writings, setWritings] = useState([]);
+  const [selectedYear, setSelectedYear] = useState("all");
+  const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchWritings = async () => {
-            try {
-                const response = await axios.get(`${API_URL}/writings`);
+  useEffect(() => {
+    const fetchWritings = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/writings`);
+        const sorted = [...(res.data || [])].sort(
+          (a, b) =>
+            new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt),
+        );
+        setWritings(sorted);
 
-                // Group posts by Month and Year (e.g., "MAY 26")
-                const groups = {};
-                response.data.forEach(post => {
-                    const date = new Date(post.date);
-                    const monthYear = date.toLocaleDateString('en-US', {
-                        month: 'short',
-                        year: '2-digit'
-                    }).toUpperCase().replace(',', '');
+        // Automatically select the most recent year if posts exist
+        if (sorted.length > 0) {
+          setSelectedYear(getPostYear(sorted[0]));
+        }
+      } catch (err) {
+        console.error("Failed to load writings:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-                    if (!groups[monthYear]) {
-                        groups[monthYear] = [];
-                    }
-                    groups[monthYear].push(post);
-                });
+    fetchWritings();
+  }, []);
 
-                const formattedGroups = Object.keys(groups).map(key => ({
-                    month: key,
-                    items: groups[key]
-                }));
-
-                setGroupedPosts(formattedGroups);
-            } catch (error) {
-                console.error('Error fetching writings:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchWritings();
-    }, []);
-
-    // Flatten all items for pagination matching the layout
-    const allPosts = groupedPosts.flatMap(g => g.items);
-    const totalPages = Math.ceil(allPosts.length / postsPerPage) || 1;
-
-    const indexOfLastPost = currentPage * postsPerPage;
-    const indexOfFirstPost = indexOfLastPost - postsPerPage;
-    const currentPosts = allPosts.slice(indexOfFirstPost, indexOfLastPost);
-
-    // Re-group current page posts by month
-    const currentGroups = {};
-    currentPosts.forEach(post => {
-        const date = new Date(post.date);
-        const monthYear = date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }).toUpperCase().replace(',', '');
-        if (!currentGroups[monthYear]) currentGroups[monthYear] = [];
-        currentGroups[monthYear].push(post);
+  // Group counts by year (e.g., [{ year: "2026", count: 2 }, ...])
+  const yearTabs = useMemo(() => {
+    const counts = {};
+    writings.forEach((post) => {
+      const yr = getPostYear(post);
+      counts[yr] = (counts[yr] || 0) + 1;
     });
+    return Object.entries(counts)
+      .sort((a, b) => Number(b[0]) - Number(a[0]))
+      .map(([year, count]) => ({ year, count }));
+  }, [writings]);
 
-    const renderGroups = Object.keys(currentGroups).map(key => ({
-        month: key,
-        items: currentGroups[key]
-    }));
+  const filteredWritings = useMemo(() => {
+    if (selectedYear === "all" || yearTabs.length <= 1) return writings;
+    return writings.filter((post) => getPostYear(post) === selectedYear);
+  }, [writings, selectedYear, yearTabs]);
 
-    return (
-        <div className="animate-fade-in max-w-2xl">
-            <h1 className="text-3xl font-bold mb-2 text-gray-900">Writings</h1>
-            <p className="text-gray-600 mb-16">Collected essays, notes, and experiments.</p>
+  return (
+    <div className="pb-12">
+      {/* Centered Header */}
+      <header className="text-center mb-10">
+        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-ink">
+          Writings{" "}
+          <span className="text-xs font-sans text-muted/70">
+            ({writings.length})
+          </span>
+        </h1>
+        <p className="text-xs sm:text-sm italic text-muted mt-2">
+          Random thoughts and blogs — written by me.
+        </p>
+        <div className="w-10 border-t border-sepia/40 mx-auto mt-6" />
+      </header>
 
-            {loading ? (
-                <p className="text-gray-400 text-sm">Loading notes...</p>
-            ) : (
-                <div className="space-y-16">
-                    {renderGroups.map((group) => (
-                        <div key={group.month}>
-                            <h2 className="text-xs font-bold tracking-widest text-gray-500 uppercase mb-6">
-                                {group.month}
-                            </h2>
-                            <div className="space-y-8">
-                                {group.items.map((post) => (
-                                    <div key={post.slug} className="group">
-                                        <Link to={`/writings/${post.slug}`} className="text-blue-600 hover:underline block text-lg mb-1 font-medium">
-                                            {post.title}
-                                        </Link>
-                                        {post.description && (
-                                            <p className="text-gray-500 text-sm mb-1">{post.description}</p>
-                                        )}
-                                        {/* Safely render the array length to avoid crashes */}
-                                        <div className="text-xs text-gray-400 flex items-center gap-1">
-                                            <span>♥</span>
-                                            <span>{post.likes?.length || 0}</span>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    ))}
-
-                    {/* Pagination Footer */}
-                    <div className="mt-20 pt-8 border-t border-gray-100 flex justify-between items-center text-sm">
-                        {currentPage > 1 ? (
-                            <button onClick={() => setCurrentPage(prev => prev - 1)} className="text-blue-600 hover:underline">
-                                ← Previous
-                            </button>
-                        ) : <div />}
-
-                        <span className="text-gray-400">Page {currentPage} of {totalPages}</span>
-
-                        {currentPage < totalPages ? (
-                            <button onClick={() => setCurrentPage(prev => prev + 1)} className="text-blue-600 hover:underline">
-                                Next →
-                            </button>
-                        ) : <div />}
-                    </div>
-                </div>
-            )}
+      {/* Year Filter Tabs */}
+      {yearTabs.length > 0 && (
+        <div className="flex items-center justify-center gap-6 mb-12 text-xs italic">
+          {yearTabs.map(({ year, count }) => {
+            const isActive = selectedYear === year;
+            return (
+              <button
+                key={year}
+                onClick={() => setSelectedYear(year)}
+                className={`pb-1 transition-colors cursor-pointer ${
+                  isActive
+                    ? "text-sepia border-b border-sepia"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {year} ({count})
+              </button>
+            );
+          })}
+          {yearTabs.length > 1 && (
+            <button
+              onClick={() => setSelectedYear("all")}
+              className={`pb-1 transition-colors cursor-pointer ${
+                selectedYear === "all"
+                  ? "text-sepia border-b border-sepia"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              All ({writings.length})
+            </button>
+          )}
         </div>
-    );
+      )}
+
+      {/* Editorial Writings List */}
+      {loading ? (
+        <p className="text-center text-xs italic text-muted">
+          Loading writings...
+        </p>
+      ) : filteredWritings.length === 0 ? (
+        <p className="text-center text-sm italic text-muted">
+          No writings published yet.
+        </p>
+      ) : (
+        <div className="space-y-9">
+          {filteredWritings.map((post) => (
+            <Link
+              key={post.slug}
+              to={`/writings/${post.slug}`}
+              className="group block"
+            >
+              <h2 className="text-xl sm:text-[22px] font-normal text-ink group-hover:text-sepia transition-colors leading-snug">
+                {post.title}
+              </h2>
+
+              {post.description && (
+                <p className="text-sm text-ink/75 mt-1 leading-relaxed">
+                  {post.description}
+                </p>
+              )}
+
+              <div className="mt-1.5 flex items-center gap-2 text-xs italic text-sepia/80">
+                <span>{formatShortDate(post.date || post.createdAt)}</span>
+                {post.tag && (
+                  <>
+                    <span>·</span>
+                    <span>{post.tag}</span>
+                  </>
+                )}
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

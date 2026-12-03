@@ -1,99 +1,298 @@
-import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import axios from 'axios';
-import ReactMarkdown from 'react-markdown';
+import { useState, useEffect, useMemo } from "react";
+import { useParams, Link } from "react-router-dom";
+import axios from "axios";
+import ReactMarkdown from "react-markdown";
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080/api';
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
 
-// 1. Helper function to get or generate a unique ID for anonymous users
-const getUserId = () => {
-    let userId = localStorage.getItem('reader_id');
-    if (!userId) {
-        userId = crypto.randomUUID();
-        localStorage.setItem('reader_id', userId);
-    }
-    return userId;
+const formatFullDate = (dateStr) => {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+};
+
+const estimateReadTime = (text = "") => {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.ceil(words / 200));
+};
+
+const getLikeCount = (likesData) => {
+  if (Array.isArray(likesData)) return likesData.length;
+  if (typeof likesData === "number") return likesData;
+  return 0;
 };
 
 export default function WritingDetail() {
-    const { slug } = useParams();
-    const [post, setPost] = useState(null);
-    const [loading, setLoading] = useState(true);
-    
-    // Fetch the ID when the component loads
-    const userId = getUserId();
+  const { slug } = useParams();
+  const [post, setPost] = useState(null);
+  const [allWritings, setAllWritings] = useState([]);
+  const [likes, setLikes] = useState(0);
+  const [hasLiked, setHasLiked] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchPost = async () => {
-            try {
-                const response = await axios.get(`${API_URL}/writings/${slug}`);
-                setPost(response.data);
-            } catch (error) {
-                console.error('Error fetching post:', error);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchPost();
-    }, [slug]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    setHasLiked(Boolean(localStorage.getItem(`liked_post_${slug}`)));
 
-    const handleLike = async () => {
-        try {
-            // 2. Send the userId in the PUT request body
-            const response = await axios.put(`${API_URL}/writings/${slug}/like`, { userId });
-            
-            // 3. Update the local React state based on the API response
-            if (response.data.success) {
-                setPost(prevPost => ({
-                    ...prevPost,
-                    likes: response.data.hasLiked 
-                        ? [...(prevPost.likes || []), userId] // Add ID if liked
-                        : (prevPost.likes || []).filter(id => id !== userId) // Remove ID if unliked
-                }));
-            }
-        } catch (error) {
-            console.error('Error liking post:', error);
-        }
+    const fetchPostAndList = async () => {
+      setLoading(true);
+      try {
+        const [postRes, listRes] = await Promise.all([
+          axios.get(`${API_URL}/writings/${slug}`),
+          axios.get(`${API_URL}/writings`),
+        ]);
+
+        setPost(postRes.data);
+        setLikes(getLikeCount(postRes.data.likes));
+
+        const sorted = [...(listRes.data || [])].sort(
+          (a, b) =>
+            new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt),
+        );
+        setAllWritings(sorted);
+      } catch (err) {
+        console.error("Failed to fetch writing:", err);
+      } finally {
+        setLoading(false);
+      }
     };
 
-    if (loading) return <div className="animate-fade-in max-w-2xl text-gray-500">Loading note...</div>;
-    if (!post) return <div className="animate-fade-in max-w-2xl text-gray-900">Note not found.</div>;
+    fetchPostAndList();
+  }, [slug]);
 
-    // Check if this specific user has liked the post
-    const hasLiked = post.likes?.includes(userId);
+  const handleLike = async () => {
+    if (hasLiked) return;
+    try {
+      setHasLiked(true);
+      setLikes((prev) => prev + 1);
+      localStorage.setItem(`liked_post_${slug}`, "true");
 
+      let visitorId = localStorage.getItem("garden_visitor_id");
+      if (!visitorId) {
+        visitorId = crypto.randomUUID();
+        localStorage.setItem("garden_visitor_id", visitorId);
+      }
+
+      const res = await axios.post(`${API_URL}/writings/${slug}/like`, {
+        visitorId,
+      });
+      if (res.data?.likes !== undefined) {
+        setLikes(getLikeCount(res.data.likes));
+      }
+    } catch (err) {
+      console.error("Failed to like post:", err);
+    }
+  };
+
+  // Determine Previous / Next posts and Related posts
+  const { prevPost, nextPost, relatedPosts } = useMemo(() => {
+    const idx = allWritings.findIndex((w) => w.slug === slug);
+    const prev =
+      idx >= 0 && idx < allWritings.length - 1 ? allWritings[idx + 1] : null;
+    const next = idx > 0 ? allWritings[idx - 1] : null;
+    const related = allWritings.filter((w) => w.slug !== slug).slice(0, 3);
+    return { prevPost: prev, nextPost: next, relatedPosts: related };
+  }, [allWritings, slug]);
+
+  if (loading) {
     return (
-        <div className="animate-fade-in max-w-2xl">
-            <h1 className="text-3xl font-bold mb-2 text-gray-900">{post.title}</h1>
-            {post.description && (
-                <p className="text-gray-600 mb-4">{post.description}</p>
-            )}
-
-            <div className="mb-12">
-                <button
-                    onClick={handleLike}
-                    // 4. Dynamic CSS changes the button color if they liked it
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-sm transition-colors ${
-                        hasLiked 
-                            ? 'border-red-400 text-red-500 bg-red-50' 
-                            : 'border-gray-200 text-gray-600 hover:border-gray-400'
-                    }`}
-                >
-                    <span>{hasLiked ? '♥' : '♡'}</span>
-                    {/* 5. Render the length of the array, not the array itself */}
-                    <span>{post.likes?.length || 0}</span>
-                </button>
-            </div>
-
-            <article className="prose prose-gray max-w-none text-gray-800 space-y-6 leading-relaxed [&>p]:mb-6 [&>blockquote]:border-l-2 [&>blockquote]:border-gray-300 [&>blockquote]:pl-4 [&>blockquote]:italic [&>blockquote]:text-gray-600">
-                <ReactMarkdown>{post.content}</ReactMarkdown>
-            </article>
-
-            <div className="mt-20 pt-8 border-t border-gray-100 text-sm text-center">
-                <Link to="/writings" className="text-blue-600 hover:underline">
-                    All writings
-                </Link>
-            </div>
-        </div>
+      <p className="text-center text-xs italic text-muted py-16">
+        Loading essay...
+      </p>
     );
+  }
+
+  if (!post) {
+    return (
+      <div className="text-center py-16">
+        <p className="text-sm italic text-muted mb-4">Writing not found.</p>
+        <Link to="/writings" className="text-xs italic text-sepia underline">
+          ← Back to writings
+        </Link>
+      </div>
+    );
+  }
+
+  const readMins = estimateReadTime(post.content);
+
+  return (
+    <article className="pb-12">
+      {/* Centered Article Header */}
+      <header className="text-center mb-12">
+        <h1 className="text-3xl sm:text-4xl font-normal tracking-tight text-ink leading-tight">
+          {post.title}
+        </h1>
+
+        {post.description && (
+          <p className="text-sm sm:text-base italic text-muted mt-3 max-w-lg mx-auto">
+            {post.description}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs italic text-muted">
+          <span className="whitespace-nowrap">
+            {formatFullDate(post.date || post.createdAt)}
+          </span>
+          <span>·</span>
+          <span className="whitespace-nowrap">{readMins} min read</span>
+          <span>·</span>
+          <button
+            onClick={handleLike}
+            title={hasLiked ? "Liked" : "Appreciate this post"}
+            className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+              hasLiked ? "text-sepia" : "text-sepia/75 hover:text-sepia"
+            }`}
+          >
+            <span>♥</span>
+            <span>{likes}</span>
+          </button>
+        </div>
+
+        <div className="w-10 border-t border-sepia/40 mx-auto mt-7" />
+      </header>
+
+      {/* Editorial Markdown Body */}
+      <div className="text-[16px] sm:text-[17px] leading-[1.85] text-ink/90 space-y-6">
+        <ReactMarkdown
+          components={{
+            h2: ({ children }) => (
+              <div className="pt-4">
+                <div className="w-6 border-t border-sepia/40 mb-2.5" />
+                <h2 className="text-xl sm:text-2xl italic font-normal text-sepia mb-2">
+                  {children}
+                </h2>
+              </div>
+            ),
+            h3: ({ children }) => (
+              <h3 className="text-lg italic font-normal text-sepia pt-2">
+                {children}
+              </h3>
+            ),
+            p: ({ children }) => <p className="leading-[1.85]">{children}</p>,
+            a: ({ href, children }) => (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-stone-300 underline-offset-4 hover:text-sepia hover:decoration-sepia transition-colors"
+              >
+                {children}
+              </a>
+            ),
+            ul: ({ children }) => (
+              <ul className="list-disc pl-5 space-y-2 marker:text-sepia">
+                {children}
+              </ul>
+            ),
+            ol: ({ children }) => (
+              <ol className="list-decimal pl-5 space-y-2 marker:text-sepia">
+                {children}
+              </ol>
+            ),
+            blockquote: ({ children }) => (
+              <blockquote className="border-l-2 border-sepia/50 pl-4 italic text-muted my-6">
+                {children}
+              </blockquote>
+            ),
+            code: ({ inline, children }) =>
+              inline ? (
+                <code className="px-1.5 py-0.5 text-sm font-mono bg-stone-200/60 rounded text-ink">
+                  {children}
+                </code>
+              ) : (
+                <pre className="p-4 rounded bg-[#f4f1ea] border border-stone-200/80 overflow-x-auto text-xs font-mono leading-relaxed my-6">
+                  <code>{children}</code>
+                </pre>
+              ),
+            img: ({ src, alt }) => (
+              <figure className="my-8">
+                <img
+                  src={src}
+                  alt={alt || ""}
+                  className="w-full rounded-[3px] border border-stone-200/80 shadow-sm"
+                />
+                {alt && (
+                  <figcaption className="text-center text-xs italic text-muted mt-2">
+                    {alt}
+                  </figcaption>
+                )}
+              </figure>
+            ),
+          }}
+        >
+          {post.content}
+        </ReactMarkdown>
+      </div>
+
+      {/* Related Writings Section */}
+      {relatedPosts.length > 0 && (
+        <section className="mt-16">
+          <div className="w-8 border-t border-sepia/40 mb-3" />
+          <h2 className="text-xl italic font-normal text-sepia mb-4">
+            Related writings
+          </h2>
+          <ul className="space-y-2.5 text-sm">
+            {relatedPosts.map((item) => (
+              <li key={item.slug} className="flex items-center gap-2.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-sepia/70 shrink-0" />
+                <Link
+                  to={`/writings/${item.slug}`}
+                  className="underline decoration-stone-300 underline-offset-4 text-ink hover:text-sepia hover:decoration-sepia transition-colors"
+                >
+                  {item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Previous / Next & All Writings Footer Navigation */}
+      <div className="mt-16 pt-8">
+        <div className="w-10 border-t border-sepia/40 mx-auto mb-10" />
+
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            {prevPost && (
+              <Link to={`/writings/${prevPost.slug}`} className="group block">
+                <span className="text-xs italic text-sepia block mb-1">
+                  ← Previous
+                </span>
+                <span className="text-base sm:text-lg text-ink group-hover:text-sepia transition-colors">
+                  {prevPost.title}
+                </span>
+              </Link>
+            )}
+          </div>
+
+          <div className="text-right">
+            {nextPost && (
+              <Link to={`/writings/${nextPost.slug}`} className="group block">
+                <span className="text-xs italic text-sepia block mb-1">
+                  Next →
+                </span>
+                <span className="text-base sm:text-lg text-ink group-hover:text-sepia transition-colors">
+                  {nextPost.title}
+                </span>
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <div className="text-center mt-10">
+          <Link
+            to="/writings"
+            className="text-xs italic text-sepia hover:text-ink transition-colors"
+          >
+            All writings
+          </Link>
+        </div>
+      </div>
+    </article>
+  );
 }
