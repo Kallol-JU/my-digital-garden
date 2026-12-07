@@ -3,17 +3,23 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
+function getSharedAudioCtx() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!window.__tangoAudioCtx) {
+    window.__tangoAudioCtx = new AudioCtx();
+  }
+  if (window.__tangoAudioCtx.state === "suspended") {
+    window.__tangoAudioCtx.resume();
+  }
+  return window.__tangoAudioCtx;
+}
+
 // Warm, chesty Golden Retriever vocalization ("boof-ruff!" / gentle protest)
 function playRetrieverVoice(type = "protest") {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-
-    if (!window.__tangoAudioCtx) {
-      window.__tangoAudioCtx = new AudioCtx();
-    }
-    const ctx = window.__tangoAudioCtx;
-    if (ctx.state === "suspended") ctx.resume();
+    const ctx = getSharedAudioCtx();
+    if (!ctx) return;
 
     const now = ctx.currentTime;
 
@@ -286,7 +292,7 @@ export default function InteractiveRobot() {
     visorScreen.position.set(0, 0.06, 0.482);
     headGroup.add(visorScreen);
 
-    // Eyes Group: Normal Pill Eyes, Happy (^ ^), Protest Squint (> <), and Sleeping (- -)
+    // Eyes Group: Normal Pill Eyes, Happy (^ ^), Protest Squint (> <)
     const eyesGroup = new THREE.Group();
     eyesGroup.position.set(0, 0.07, 0.515);
     headGroup.add(eyesGroup);
@@ -321,7 +327,6 @@ export default function InteractiveRobot() {
     eyesGroup.add(leftHappyEye);
     eyesGroup.add(rightHappyEye);
 
-    // Protest squint eyes (> <) when head is tapped
     const makeProtestEye = (xPos, side) => {
       const squint = new THREE.Group();
       squint.position.set(xPos, 0.0, 0.002);
@@ -344,18 +349,7 @@ export default function InteractiveRobot() {
     eyesGroup.add(leftProtestEye);
     eyesGroup.add(rightProtestEye);
 
-    // Calm sleeping lines (- -) when napping
-    const leftSleepEye = makeRoundedPart(0.14, 0.026, 0.02, 0.01, eyeGlowMat);
-    leftSleepEye.position.set(-0.17, -0.02, 0.002);
-    leftSleepEye.visible = false;
-    eyesGroup.add(leftSleepEye);
-
-    const rightSleepEye = makeRoundedPart(0.14, 0.026, 0.02, 0.01, eyeGlowMat);
-    rightSleepEye.position.set(0.17, -0.02, 0.002);
-    rightSleepEye.visible = false;
-    eyesGroup.add(rightSleepEye);
-
-    // Snout & Nose
+    // Snout & Nose (snout animates while Tango mimics your voice!)
     const snout = makeRoundedPart(0.48, 0.26, 0.26, 0.08, creamShellMat);
     snout.position.set(0, -0.24, 0.52);
     headGroup.add(snout);
@@ -364,7 +358,7 @@ export default function InteractiveRobot() {
     nose.position.set(0, -0.17, 0.64);
     headGroup.add(nose);
 
-    // Hinged Mechanical Dog Ears
+    // Hinged Mechanical Dog Ears (Long-press either ear to talk to Tango!)
     const buildEar = (side) => {
       const earPivot = new THREE.Group();
       earPivot.position.set(side * 0.6, 0.24, 0.02);
@@ -461,7 +455,7 @@ export default function InteractiveRobot() {
     treatGroup.add(treatBar, treatEndL, treatEndR);
     scene.add(treatGroup);
 
-    // --- RAYCASTER & INTERACTION STATE ---
+    // --- RAYCASTER, LONG-PRESS EAR LISTENER & MIMICRY ENGINE ---
     const raycaster = new THREE.Raycaster();
     const pointerNDC = new THREE.Vector2();
 
@@ -473,7 +467,7 @@ export default function InteractiveRobot() {
     let dragDistance = 0;
     let scrollTilt = 0;
 
-    // Wake-up timer: if opened after >10 mins away, drowsy for the first 6 seconds, then alert & playful
+    // Wake-up timer: drowsy for first 6s only after >10 mins away
     const nowWall = Date.now();
     const lastVisit = Number(localStorage.getItem("tango_last_active") || 0);
     localStorage.setItem("tango_last_active", String(nowWall));
@@ -481,11 +475,19 @@ export default function InteractiveRobot() {
       !lastVisit || nowWall - lastVisit > 10 * 60 * 1000;
     let wakeUpFinishTime = isReturningAfterBreak ? performance.now() + 6000 : 0;
 
-    // Behavioral Timers
+    // Behavioral Timers & Mimicry State
     let headProtestEndTime = 0;
     let playBowEndTime = 0;
     let treatStartTime = 0;
     let currentMood = "Tango";
+
+    let earHoldTimer = null;
+    let isListening = false;
+    let isMimicking = false;
+    let activeStream = null;
+    let activeRecorder = null;
+    let recordedChunks = [];
+    let activeMimicSource = null;
 
     const updateMood = (nextMood) => {
       if (currentMood !== nextMood) {
@@ -498,13 +500,141 @@ export default function InteractiveRobot() {
       localStorage.setItem("tango_last_active", String(Date.now()));
     };
 
+    const stopStreamTracks = () => {
+      if (activeStream) {
+        activeStream.getTracks().forEach((t) => t.stop());
+        activeStream = null;
+      }
+    };
+
+    const startEarListening = async () => {
+      if (isListening || !navigator.mediaDevices?.getUserMedia) return;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
+        activeStream = stream;
+        recordedChunks = [];
+
+        const recorder = new MediaRecorder(stream);
+        activeRecorder = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) {
+            recordedChunks.push(ev.data);
+          }
+        };
+
+        recorder.onstop = async () => {
+          stopStreamTracks();
+          if (recordedChunks.length === 0) return;
+
+          try {
+            const blob = new Blob(recordedChunks, { type: recorder.mimeType });
+            const arrayBuf = await blob.arrayBuffer();
+            const ctx = getSharedAudioCtx();
+            if (!ctx) return;
+
+            const audioBuf = await ctx.decodeAudioData(arrayBuf);
+            // Ignore ultra-short accidental noise (<0.25s)
+            if (audioBuf.duration < 0.25) return;
+
+            if (activeMimicSource) {
+              try {
+                activeMimicSource.stop();
+              } catch (error) {
+                console.error("Error stopping active mimic source:", error);
+              }
+            }
+
+            const source = ctx.createBufferSource();
+            source.buffer = audioBuf;
+            // Cheerful puppy pitch-shift (Talking Tom style, natural & responsive)
+            source.playbackRate.value = 1.24;
+
+            // Warm low-pass filter so his voice fits Tango's cozy character
+            const filter = ctx.createBiquadFilter();
+            filter.type = "lowpass";
+            filter.frequency.value = 3400;
+
+            source.connect(filter);
+            filter.connect(ctx.destination);
+
+            activeMimicSource = source;
+            isMimicking = true;
+            setHovered(true);
+
+            source.onended = () => {
+              isMimicking = false;
+              activeMimicSource = null;
+            };
+
+            source.start(0);
+          } catch {
+            isMimicking = false;
+          }
+        };
+
+        recorder.start();
+        isListening = true;
+        setHovered(true);
+      } catch {
+        isListening = false;
+        stopStreamTracks();
+      }
+    };
+
+    const stopEarListeningAndRepeat = () => {
+      if (earHoldTimer) {
+        clearTimeout(earHoldTimer);
+        earHoldTimer = null;
+      }
+      if (isListening && activeRecorder) {
+        isListening = false;
+        if (activeRecorder.state !== "inactive") {
+          activeRecorder.stop();
+        }
+      }
+    };
+
+    const hitTestParts = (clientX, clientY) => {
+      const rect = container.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+
+      const earHits = raycaster.intersectObjects(
+        [...leftEarPivot.children, ...rightEarPivot.children],
+        true,
+      );
+      const headHits = raycaster.intersectObjects(headGroup.children, true);
+
+      return {
+        hitEar: earHits.length > 0,
+        hitHead: headHits.length > 0,
+      };
+    };
+
     const onPointerDown = (e) => {
-      wakeUpFinishTime = 0; // Immediate wake-up on direct touch
+      wakeUpFinishTime = 0;
       markActive();
       isDragging = true;
       prevX = e.clientX;
       dragDistance = 0;
       container.style.cursor = "grabbing";
+
+      const { hitEar } = hitTestParts(e.clientX, e.clientY);
+      if (hitEar) {
+        // Long-press (350ms) on either ear activates Talking-Tango listening
+        earHoldTimer = setTimeout(() => {
+          if (isDragging && dragDistance < 8) {
+            startEarListening();
+          }
+        }, 350);
+      }
     };
 
     const onPointerMove = (e) => {
@@ -519,27 +649,42 @@ export default function InteractiveRobot() {
         const deltaX = e.clientX - prevX;
         prevX = e.clientX;
         dragDistance += Math.abs(deltaX);
-        targetRotY += deltaX * 0.014;
+
+        // Cancel ear hold if user starts dragging to rotate Tango
+        if (dragDistance >= 8 && earHoldTimer && !isListening) {
+          clearTimeout(earHoldTimer);
+          earHoldTimer = null;
+        }
+
+        if (!isListening) {
+          targetRotY += deltaX * 0.014;
+        }
       }
     };
 
     const onPointerUp = (e) => {
+      if (earHoldTimer) {
+        clearTimeout(earHoldTimer);
+        earHoldTimer = null;
+      }
+
+      // If he was listening to your voice, releasing stops recording & plays his replica
+      if (isListening) {
+        stopEarListeningAndRepeat();
+        isDragging = false;
+        container.style.cursor = "grab";
+        return;
+      }
+
       if (isDragging && dragDistance < 5) {
         wakeUpFinishTime = 0;
         markActive();
-        const rect = container.getBoundingClientRect();
-        pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        const { hitHead } = hitTestParts(e.clientX, e.clientY);
 
-        raycaster.setFromCamera(pointerNDC, camera);
-        const headHits = raycaster.intersectObjects(headGroup.children, true);
-
-        if (headHits.length > 0) {
-          // Tapped head -> facial expression + head shake + Golden Retriever voice (no extra bubbles)
+        if (hitHead) {
           headProtestEndTime = performance.now() + 1400;
           playRetrieverVoice("protest");
         } else {
-          // Tapped body/paws -> happy puppy play-bow
           playBowEndTime = performance.now() + 1350;
         }
       }
@@ -563,6 +708,8 @@ export default function InteractiveRobot() {
     const onVisibilityChange = () => {
       if (!document.hidden) {
         markActive();
+      } else {
+        stopEarListeningAndRepeat();
       }
     };
 
@@ -597,15 +744,20 @@ export default function InteractiveRobot() {
       const treatElapsed = now - treatStartTime;
       const isCatchingTreat = treatStartTime > 0 && treatElapsed < 1400;
 
-      // Only sleepy during the first ~6s after opening the site following a long break
       const isWakingUpSleepy =
         now < wakeUpFinishTime &&
+        !isListening &&
+        !isMimicking &&
         !isProtestingHead &&
         !isPlayBowing &&
         !isCatchingTreat;
 
-      // 1-to-1 Rule: Pill status always matches Tango's visible facial expression & posture
-      if (isProtestingHead) {
+      // 1-to-1 Rule: Pill status always matches Tango's visible state
+      if (isListening) {
+        updateMood("Tango · listening");
+      } else if (isMimicking) {
+        updateMood("Tango · talking");
+      } else if (isProtestingHead) {
         updateMood("Tango · boof!");
       } else if (isCatchingTreat) {
         updateMood("Tango · treat!");
@@ -649,36 +801,45 @@ export default function InteractiveRobot() {
 
       // Tail wagging
       const wagSpeed =
-        isPlayBowing || isCatchingTreat
-          ? 22
-          : isProtestingHead || activeHover
-            ? 15
+        isPlayBowing || isCatchingTreat || isMimicking
+          ? 20
+          : isProtestingHead || activeHover || isListening
+            ? 14
             : isWakingUpSleepy
               ? 2.8
               : 6.5;
       const wagAmp =
-        isPlayBowing || isCatchingTreat
-          ? 0.58
+        isPlayBowing || isCatchingTreat || isMimicking
+          ? 0.54
           : isWakingUpSleepy
             ? 0.12
-            : activeHover
-              ? 0.44
+            : activeHover || isListening
+              ? 0.42
               : 0.24;
       tailPivot.rotation.z = Math.sin(elapsed * wagSpeed) * wagAmp;
 
-      // Ears
+      // Ears: perked wide open while listening!
       const earFlapWave = isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0;
-      const targetEarAngle = isWakingUpSleepy
-        ? -0.1
-        : isPlayBowing || isCatchingTreat
-          ? 0.34
-          : activeHover
-            ? 0.24
-            : 0;
+      const targetEarAngle = isListening
+        ? 0.42
+        : isWakingUpSleepy
+          ? -0.1
+          : isPlayBowing || isCatchingTreat || isMimicking
+            ? 0.32
+            : activeHover
+              ? 0.24
+              : 0;
       leftEarPivot.rotation.z +=
-        (targetEarAngle + earFlapWave - leftEarPivot.rotation.z) * 0.16;
+        (targetEarAngle + earFlapWave - leftEarPivot.rotation.z) * 0.18;
       rightEarPivot.rotation.z +=
-        (-targetEarAngle + earFlapWave - rightEarPivot.rotation.z) * 0.16;
+        (-targetEarAngle + earFlapWave - rightEarPivot.rotation.z) * 0.18;
+
+      // Snout talking animation while mimicking your voice
+      const talkBob = isMimicking
+        ? Math.abs(Math.sin(elapsed * 24)) * 0.032
+        : 0;
+      snout.position.y = -0.24 - talkBob;
+      snout.scale.y = isMimicking ? 1 + talkBob * 2.5 : 1;
 
       // Treat arc animation (double-click)
       if (isCatchingTreat) {
@@ -701,27 +862,31 @@ export default function InteractiveRobot() {
         treatGroup.visible = false;
       }
 
-      // Head posture
+      // Head posture: curious head-tilt when listening to your voice!
       const headShakeYaw = isProtestingHead ? Math.sin(elapsed * 22) * 0.28 : 0;
       const targetHeadYaw = pointerX * 0.28 + headShakeYaw;
       const targetHeadPitch = isWakingUpSleepy
         ? 0.18
-        : isProtestingHead
-          ? -0.12
-          : isPlayBowing
-            ? -0.26
-            : isCatchingTreat
-              ? -0.22
-              : pointerY * 0.16 + scrollTilt;
-      const targetHeadRoll = isWakingUpSleepy
-        ? 0.08
-        : isProtestingHead
-          ? Math.cos(elapsed * 22) * 0.14
-          : isPlayBowing
-            ? 0.12
-            : activeHover
-              ? 0.08
-              : 0.02;
+        : isListening
+          ? -0.1
+          : isProtestingHead
+            ? -0.12
+            : isPlayBowing
+              ? -0.26
+              : isCatchingTreat
+                ? -0.22
+                : pointerY * 0.16 + scrollTilt;
+      const targetHeadRoll = isListening
+        ? 0.22 // Classic curious dog head-tilt while listening
+        : isWakingUpSleepy
+          ? 0.08
+          : isProtestingHead
+            ? Math.cos(elapsed * 22) * 0.14
+            : isPlayBowing || isMimicking
+              ? 0.12
+              : activeHover
+                ? 0.08
+                : 0.02;
 
       headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * 0.12;
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
@@ -731,7 +896,7 @@ export default function InteractiveRobot() {
       eyesGroup.position.y = 0.07 - pointerY * 0.045;
 
       // Facial expressions strictly synced to mood
-      const showHappy = isPlayBowing || isCatchingTreat;
+      const showHappy = isPlayBowing || isCatchingTreat || isMimicking;
       const showProtest = !showHappy && isProtestingHead;
       const showNormal = !showHappy && !showProtest;
 
@@ -741,16 +906,17 @@ export default function InteractiveRobot() {
       rightHappyEye.visible = showHappy;
       leftProtestEye.visible = showProtest;
       rightProtestEye.visible = showProtest;
-      leftSleepEye.visible = false;
-      rightSleepEye.visible = false;
 
       if (showNormal) {
         if (isWakingUpSleepy) {
-          // Heavy half-closed eyelids for the first 6 seconds while waking up
           const slowBlink = elapsed % 2.8;
           const drowsyScale = slowBlink > 2.45 ? 0.12 : 0.36;
           leftEye.scale.y += (drowsyScale - leftEye.scale.y) * 0.15;
           rightEye.scale.y += (drowsyScale - rightEye.scale.y) * 0.15;
+        } else if (isListening) {
+          // Wide, attentive eyes while listening
+          leftEye.scale.y += (1.12 - leftEye.scale.y) * 0.2;
+          rightEye.scale.y += (1.12 - rightEye.scale.y) * 0.2;
         } else {
           const blinkCycle = elapsed % 3.7;
           const eyeScaleY = blinkCycle > 3.55 ? 0.1 : 1;
@@ -766,6 +932,8 @@ export default function InteractiveRobot() {
 
     return () => {
       cancelAnimationFrame(frameId);
+      if (earHoldTimer) clearTimeout(earHoldTimer);
+      stopStreamTracks();
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("dblclick", onDoubleClick);
       window.removeEventListener("pointermove", onPointerMove);
@@ -781,6 +949,8 @@ export default function InteractiveRobot() {
       renderer.dispose();
     };
   }, []);
+
+  const showPill = hovered || statusLabel !== "Tango";
 
   return (
     <div
@@ -799,10 +969,10 @@ export default function InteractiveRobot() {
         className="w-52 h-52 sm:w-56 sm:h-56 cursor-grab touch-none"
       />
 
-      {/* Editorial Hover Status Pill */}
+      {/* Editorial Status Pill */}
       <div
         className={`-mt-2 pointer-events-none transition-all duration-300 ease-out ${
-          hovered ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
+          showPill ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
         }`}
       >
         <span className="px-2.5 py-0.5 text-xs italic font-serif tracking-wide text-[#8c6d46] bg-[#fbfaf8]/90 border border-stone-200/80 rounded-full shadow-sm whitespace-nowrap">
