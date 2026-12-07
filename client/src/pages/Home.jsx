@@ -78,7 +78,7 @@ export default function Home() {
               Kallol
             </h1>
             <div className="space-y-1.5 text-sm sm:text-[15px] leading-relaxed text-ink/90">
-              <p>I like I like robots and AI.</p>
+              <p>I like robots and AI.</p>
               <p>
                 Final year CSE student at{" "}
                 <a
