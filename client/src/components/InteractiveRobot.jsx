@@ -9,7 +9,6 @@ function playRetrieverVoice(type = "protest") {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    // Reuse a single AudioContext across clicks
     if (!window.__tangoAudioCtx) {
       window.__tangoAudioCtx = new AudioCtx();
     }
@@ -31,7 +30,6 @@ function playRetrieverVoice(type = "protest") {
       const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
 
-      // Chesty Golden Retriever timbre (warm fundamental + subtle vocal fold harmonic)
       osc1.type = "sawtooth";
       osc2.type = "triangle";
 
@@ -55,7 +53,6 @@ function playRetrieverVoice(type = "protest") {
         startTime + duration,
       );
 
-      // Low-pass filter keeps it warm and muffled like a real dog muzzle, never harsh
       filter.type = "lowpass";
       filter.frequency.setValueAtTime(420, startTime);
       filter.frequency.exponentialRampToValueAtTime(
@@ -81,15 +78,13 @@ function playRetrieverVoice(type = "protest") {
     };
 
     if (type === "protest") {
-      // Expressive two-part Golden Retriever "boof-grumble" ("don't tap my head!")
       triggerSyllable(now, 0.14, 175, 255, 145, 0.22);
       triggerSyllable(now + 0.17, 0.22, 160, 210, 115, 0.17);
     } else {
-      // Single happy "woof!" when catching a treat
       triggerSyllable(now, 0.15, 195, 290, 165, 0.2);
     }
   } catch {
-    // Ignore if browser blocks audio before user gesture
+    // Ignore if audio is blocked before interaction
   }
 }
 
@@ -292,7 +287,7 @@ export default function InteractiveRobot() {
     visorScreen.position.set(0, 0.06, 0.482);
     headGroup.add(visorScreen);
 
-    // Eyes Group: Normal Pill Eyes, Happy (^ ^), and Sleeping (- -)
+    // Eyes Group: Normal Pill Eyes, Happy (^ ^), Protest Squint (> <), and Sleeping (- -)
     const eyesGroup = new THREE.Group();
     eyesGroup.position.set(0, 0.07, 0.515);
     headGroup.add(eyesGroup);
@@ -326,6 +321,29 @@ export default function InteractiveRobot() {
     const rightHappyEye = makeHappyEye(0.17);
     eyesGroup.add(leftHappyEye);
     eyesGroup.add(rightHappyEye);
+
+    // Protest squint eyes (> <) when head is tapped
+    const makeProtestEye = (xPos, side) => {
+      const squint = new THREE.Group();
+      squint.position.set(xPos, 0.0, 0.002);
+      squint.visible = false;
+
+      const topBar = makeRoundedPart(0.11, 0.03, 0.02, 0.012, eyeGlowMat);
+      topBar.position.set(0, 0.026, 0);
+      topBar.rotation.z = side * -0.45;
+      squint.add(topBar);
+
+      const botBar = makeRoundedPart(0.11, 0.03, 0.02, 0.012, eyeGlowMat);
+      botBar.position.set(0, -0.026, 0);
+      botBar.rotation.z = side * 0.45;
+      squint.add(botBar);
+      return squint;
+    };
+
+    const leftProtestEye = makeProtestEye(-0.17, -1);
+    const rightProtestEye = makeProtestEye(0.17, 1);
+    eyesGroup.add(leftProtestEye);
+    eyesGroup.add(rightProtestEye);
 
     // Calm sleeping lines (- -) when napping
     const leftSleepEye = makeRoundedPart(0.14, 0.026, 0.02, 0.01, eyeGlowMat);
@@ -458,10 +476,10 @@ export default function InteractiveRobot() {
 
     // Behavioral Timers
     let lastInteractionTime = performance.now();
-    let headProtestEndTime = 0; // Tapping head -> Golden Retriever "boof-grumble" + head shake ("not the head!")
-    let playBowEndTime = 0; // Tapping body -> playful puppy bow
-    let treatStartTime = 0; // Double-click -> biscuit toss & happy catch
-    let isSleeping = false;
+    let headProtestEndTime = 0;
+    let playBowEndTime = 0;
+    let treatStartTime = 0;
+    let isNapping = false;
     let currentMood = "Tango";
     let bubbleTimeoutId = null;
 
@@ -480,7 +498,7 @@ export default function InteractiveRobot() {
 
     const wakeUp = () => {
       lastInteractionTime = performance.now();
-      isSleeping = false;
+      isNapping = false;
     };
 
     const onPointerDown = (e) => {
@@ -525,7 +543,6 @@ export default function InteractiveRobot() {
         const headHits = raycaster.intersectObjects(headGroup.children, true);
 
         if (headHits.length > 0) {
-          // Tapped his head -> Golden Retriever voice + playful "no" head shake!
           headProtestEndTime = performance.now() + 1400;
           playRetrieverVoice("protest");
           const lines = [
@@ -536,7 +553,6 @@ export default function InteractiveRobot() {
           const pick = lines[Math.floor(Math.random() * lines.length)];
           showBubble(pick, 1750);
         } else {
-          // Tapped body/paws -> happy puppy play-bow
           playBowEndTime = performance.now() + 1350;
         }
       }
@@ -557,7 +573,7 @@ export default function InteractiveRobot() {
 
     const onVisibilityChange = () => {
       if (document.hidden) {
-        isSleeping = true;
+        isNapping = true;
       } else {
         wakeUp();
       }
@@ -591,14 +607,14 @@ export default function InteractiveRobot() {
 
       const hour = new Date().getHours();
       const isNightTime = hour >= 22 || hour < 6;
-      const idleThreshold = isNightTime ? 12000 : 20000;
+      const idleThreshold = isNightTime ? 10000 : 20000;
 
       if (
         !activeHover &&
         !isDragging &&
         now - lastInteractionTime > idleThreshold
       ) {
-        isSleeping = true;
+        isNapping = true;
       }
 
       const isProtestingHead = now < headProtestEndTime;
@@ -606,19 +622,25 @@ export default function InteractiveRobot() {
       const treatElapsed = now - treatStartTime;
       const isCatchingTreat = treatStartTime > 0 && treatElapsed < 1400;
 
-      // Update subtle hover caption
-      if (isSleeping) {
+      // Drowsy state: late at night when calm (not mid-action)
+      const isDrowsy =
+        !isNapping &&
+        isNightTime &&
+        !isProtestingHead &&
+        !isPlayBowing &&
+        !isCatchingTreat;
+
+      // 1-to-1 Rule: Only append a status when Tango's face & body visibly show it!
+      if (isNapping) {
         updateMood("Tango · napping");
       } else if (isProtestingHead) {
         updateMood("Tango · boof!");
       } else if (isCatchingTreat) {
         updateMood("Tango · treat!");
       } else if (isPlayBowing) {
-        updateMood("Tango · wants to play");
-      } else if (isNightTime) {
+        updateMood("Tango · playful");
+      } else if (isDrowsy) {
         updateMood("Tango · sleepy");
-      } else if (activeHover) {
-        updateMood("Tango · listening");
       } else {
         updateMood("Tango");
       }
@@ -627,13 +649,17 @@ export default function InteractiveRobot() {
       tango.rotation.y += (targetRotY - tango.rotation.y) * 0.1;
 
       // Breathing rhythm
-      const breathRate = isSleeping ? 1.4 : 2.4;
+      const breathRate = isNapping ? 1.4 : isDrowsy ? 1.8 : 2.4;
       const idleBreath = Math.sin(elapsed * breathRate) * 0.012;
       tango.position.y = 0.18 + idleBreath;
 
-      // Play-bow posture
+      // Posture
       const targetTorsoPitch = isPlayBowing ? 0.24 : 0;
-      const targetTorsoY = isPlayBowing ? -0.16 : isSleeping ? -0.09 : -0.05;
+      const targetTorsoY = isPlayBowing
+        ? -0.16
+        : isNapping || isDrowsy
+          ? -0.08
+          : -0.05;
       torsoGroup.rotation.x +=
         (targetTorsoPitch - torsoGroup.rotation.x) * 0.12;
       torsoGroup.position.y += (targetTorsoY - torsoGroup.position.y) * 0.12;
@@ -650,33 +676,37 @@ export default function InteractiveRobot() {
         (targetBackLegPitch - backRightLeg.rotation.x) * 0.12;
 
       // Tail wagging
-      const wagSpeed = isSleeping
+      const wagSpeed = isNapping
         ? 1.5
         : isPlayBowing || isCatchingTreat
           ? 22
           : isProtestingHead || activeHover
             ? 15
-            : isNightTime
-              ? 4.2
+            : isDrowsy
+              ? 3.2
               : 6.5;
-      const wagAmp = isSleeping
+      const wagAmp = isNapping
         ? 0.06
         : isPlayBowing || isCatchingTreat
           ? 0.58
-          : activeHover
-            ? 0.44
-            : 0.24;
+          : isDrowsy
+            ? 0.14
+            : activeHover
+              ? 0.44
+              : 0.24;
       tailPivot.rotation.z = Math.sin(elapsed * wagSpeed) * wagAmp;
 
-      // Ears: flap briskly during head-shake protest, perk when alert
+      // Ears: droopy when napping/sleepy, flapping during protest, perked when alert
       const earFlapWave = isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0;
-      const targetEarAngle = isSleeping
-        ? -0.12
-        : isPlayBowing || isCatchingTreat
-          ? 0.34
-          : activeHover
-            ? 0.24
-            : 0;
+      const targetEarAngle = isNapping
+        ? -0.14
+        : isDrowsy
+          ? -0.09
+          : isPlayBowing || isCatchingTreat
+            ? 0.34
+            : activeHover
+              ? 0.24
+              : 0;
       leftEarPivot.rotation.z +=
         (targetEarAngle + earFlapWave - leftEarPivot.rotation.z) * 0.16;
       rightEarPivot.rotation.z +=
@@ -703,50 +733,66 @@ export default function InteractiveRobot() {
         treatGroup.visible = false;
       }
 
-      // Head posture: gentle side-to-side "no-no" dog shake when head is tapped!
+      // Head posture
       const headShakeYaw = isProtestingHead ? Math.sin(elapsed * 22) * 0.28 : 0;
-      const targetHeadYaw = isSleeping ? 0.05 : pointerX * 0.28 + headShakeYaw;
-      const targetHeadPitch = isSleeping
+      const targetHeadYaw = isNapping ? 0.05 : pointerX * 0.28 + headShakeYaw;
+      const targetHeadPitch = isNapping
         ? 0.28
-        : isProtestingHead
-          ? -0.12
-          : isPlayBowing
-            ? -0.26
-            : isCatchingTreat
-              ? -0.22
-              : pointerY * 0.16 + scrollTilt;
-      const targetHeadRoll = isSleeping
+        : isDrowsy
+          ? 0.16 // Slightly heavy, droopy head
+          : isProtestingHead
+            ? -0.12
+            : isPlayBowing
+              ? -0.26
+              : isCatchingTreat
+                ? -0.22
+                : pointerY * 0.16 + scrollTilt;
+      const targetHeadRoll = isNapping
         ? 0.06
-        : isProtestingHead
-          ? Math.cos(elapsed * 22) * 0.14
-          : isPlayBowing
-            ? 0.12
-            : activeHover
-              ? 0.08
-              : 0.02;
+        : isDrowsy
+          ? 0.08
+          : isProtestingHead
+            ? Math.cos(elapsed * 22) * 0.14
+            : isPlayBowing
+              ? 0.12
+              : activeHover
+                ? 0.08
+                : 0.02;
 
       headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * 0.12;
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
       headGroup.rotation.z += (targetHeadRoll - headGroup.rotation.z) * 0.12;
 
-      eyesGroup.position.x = isSleeping ? 0 : pointerX * 0.075;
-      eyesGroup.position.y = isSleeping ? 0.05 : 0.07 - pointerY * 0.045;
+      eyesGroup.position.x = isNapping ? 0 : pointerX * 0.075;
+      eyesGroup.position.y = isNapping ? 0.05 : 0.07 - pointerY * 0.045;
 
-      // Eye expressions: Sleeping (- -), Happy (^ ^), or Alert Blinking
-      const showHappy = !isSleeping && (isPlayBowing || isCatchingTreat);
+      // Facial expressions strictly synced to mood
+      const showHappy = !isNapping && (isPlayBowing || isCatchingTreat);
+      const showProtest = !isNapping && !showHappy && isProtestingHead;
+      const showNormal = !isNapping && !showHappy && !showProtest;
 
-      leftEye.visible = !isSleeping && !showHappy;
-      rightEye.visible = !isSleeping && !showHappy;
+      leftEye.visible = showNormal;
+      rightEye.visible = showNormal;
       leftHappyEye.visible = showHappy;
       rightHappyEye.visible = showHappy;
-      leftSleepEye.visible = isSleeping;
-      rightSleepEye.visible = isSleeping;
+      leftProtestEye.visible = showProtest;
+      rightProtestEye.visible = showProtest;
+      leftSleepEye.visible = isNapping;
+      rightSleepEye.visible = isNapping;
 
-      if (!isSleeping && !showHappy) {
-        const blinkCycle = elapsed % (isNightTime ? 2.6 : 3.7);
-        const eyeScaleY = blinkCycle > (isNightTime ? 2.42 : 3.55) ? 0.1 : 1;
-        leftEye.scale.y = eyeScaleY;
-        rightEye.scale.y = eyeScaleY;
+      if (showNormal) {
+        if (isDrowsy) {
+          // Heavy half-closed sleepy eyelids + slow blinks so his face actually looks sleepy!
+          const slowBlink = elapsed % 3.2;
+          const drowsyScale = slowBlink > 2.85 ? 0.12 : 0.42;
+          leftEye.scale.y += (drowsyScale - leftEye.scale.y) * 0.15;
+          rightEye.scale.y += (drowsyScale - rightEye.scale.y) * 0.15;
+        } else {
+          const blinkCycle = elapsed % 3.7;
+          const eyeScaleY = blinkCycle > 3.55 ? 0.1 : 1;
+          leftEye.scale.y += (eyeScaleY - leftEye.scale.y) * 0.35;
+          rightEye.scale.y += (eyeScaleY - rightEye.scale.y) * 0.35;
+        }
       }
 
       renderer.render(scene, camera);
