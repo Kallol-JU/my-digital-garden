@@ -93,7 +93,6 @@ export default function InteractiveRobot() {
   const isHoveredRef = useRef(false);
   const [hovered, setHovered] = useState(false);
   const [statusLabel, setStatusLabel] = useState("Tango");
-  const [dogBubble, setDogBubble] = useState("");
 
   useEffect(() => {
     const container = mountRef.current;
@@ -474,20 +473,19 @@ export default function InteractiveRobot() {
     let dragDistance = 0;
     let scrollTilt = 0;
 
+    // Wake-up timer: if opened after >10 mins away, drowsy for the first 6 seconds, then alert & playful
+    const nowWall = Date.now();
+    const lastVisit = Number(localStorage.getItem("tango_last_active") || 0);
+    localStorage.setItem("tango_last_active", String(nowWall));
+    const isReturningAfterBreak =
+      !lastVisit || nowWall - lastVisit > 10 * 60 * 1000;
+    let wakeUpFinishTime = isReturningAfterBreak ? performance.now() + 6000 : 0;
+
     // Behavioral Timers
-    let lastInteractionTime = performance.now();
     let headProtestEndTime = 0;
     let playBowEndTime = 0;
     let treatStartTime = 0;
-    let isNapping = false;
     let currentMood = "Tango";
-    let bubbleTimeoutId = null;
-
-    const showBubble = (text, duration = 1750) => {
-      setDogBubble(text);
-      if (bubbleTimeoutId) clearTimeout(bubbleTimeoutId);
-      bubbleTimeoutId = setTimeout(() => setDogBubble(""), duration);
-    };
 
     const updateMood = (nextMood) => {
       if (currentMood !== nextMood) {
@@ -496,13 +494,13 @@ export default function InteractiveRobot() {
       }
     };
 
-    const wakeUp = () => {
-      lastInteractionTime = performance.now();
-      isNapping = false;
+    const markActive = () => {
+      localStorage.setItem("tango_last_active", String(Date.now()));
     };
 
     const onPointerDown = (e) => {
-      wakeUp();
+      wakeUpFinishTime = 0; // Immediate wake-up on direct touch
+      markActive();
       isDragging = true;
       prevX = e.clientX;
       dragDistance = 0;
@@ -517,13 +515,6 @@ export default function InteractiveRobot() {
       pointerX = THREE.MathUtils.clamp((e.clientX - centerX) / 280, -1, 1);
       pointerY = THREE.MathUtils.clamp((e.clientY - centerY) / 280, -1, 1);
 
-      if (
-        Math.abs(e.clientX - centerX) < 180 &&
-        Math.abs(e.clientY - centerY) < 180
-      ) {
-        wakeUp();
-      }
-
       if (isDragging) {
         const deltaX = e.clientX - prevX;
         prevX = e.clientX;
@@ -534,7 +525,8 @@ export default function InteractiveRobot() {
 
     const onPointerUp = (e) => {
       if (isDragging && dragDistance < 5) {
-        wakeUp();
+        wakeUpFinishTime = 0;
+        markActive();
         const rect = container.getBoundingClientRect();
         pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -543,16 +535,11 @@ export default function InteractiveRobot() {
         const headHits = raycaster.intersectObjects(headGroup.children, true);
 
         if (headHits.length > 0) {
+          // Tapped head -> facial expression + head shake + Golden Retriever voice (no extra bubbles)
           headProtestEndTime = performance.now() + 1400;
           playRetrieverVoice("protest");
-          const lines = [
-            "boof! not the head",
-            "ruff-ruff! no head taps",
-            "grr-boof! pet my back instead",
-          ];
-          const pick = lines[Math.floor(Math.random() * lines.length)];
-          showBubble(pick, 1750);
         } else {
+          // Tapped body/paws -> happy puppy play-bow
           playBowEndTime = performance.now() + 1350;
         }
       }
@@ -561,21 +548,21 @@ export default function InteractiveRobot() {
     };
 
     const onDoubleClick = () => {
-      wakeUp();
+      wakeUpFinishTime = 0;
+      markActive();
       treatStartTime = performance.now();
       treatGroup.visible = true;
       setTimeout(() => playRetrieverVoice("happy"), 650);
     };
 
     const onScroll = () => {
+      markActive();
       scrollTilt = THREE.MathUtils.clamp(window.scrollY / 900, 0, 0.22);
     };
 
     const onVisibilityChange = () => {
-      if (document.hidden) {
-        isNapping = true;
-      } else {
-        wakeUp();
+      if (!document.hidden) {
+        markActive();
       }
     };
 
@@ -605,41 +592,26 @@ export default function InteractiveRobot() {
       const elapsed = clock.getElapsedTime();
       const activeHover = isHoveredRef.current;
 
-      const hour = new Date().getHours();
-      const isNightTime = hour >= 22 || hour < 6;
-      const idleThreshold = isNightTime ? 10000 : 20000;
-
-      if (
-        !activeHover &&
-        !isDragging &&
-        now - lastInteractionTime > idleThreshold
-      ) {
-        isNapping = true;
-      }
-
       const isProtestingHead = now < headProtestEndTime;
       const isPlayBowing = now < playBowEndTime;
       const treatElapsed = now - treatStartTime;
       const isCatchingTreat = treatStartTime > 0 && treatElapsed < 1400;
 
-      // Drowsy state: late at night when calm (not mid-action)
-      const isDrowsy =
-        !isNapping &&
-        isNightTime &&
+      // Only sleepy during the first ~6s after opening the site following a long break
+      const isWakingUpSleepy =
+        now < wakeUpFinishTime &&
         !isProtestingHead &&
         !isPlayBowing &&
         !isCatchingTreat;
 
-      // 1-to-1 Rule: Only append a status when Tango's face & body visibly show it!
-      if (isNapping) {
-        updateMood("Tango · napping");
-      } else if (isProtestingHead) {
+      // 1-to-1 Rule: Pill status always matches Tango's visible facial expression & posture
+      if (isProtestingHead) {
         updateMood("Tango · boof!");
       } else if (isCatchingTreat) {
         updateMood("Tango · treat!");
       } else if (isPlayBowing) {
         updateMood("Tango · playful");
-      } else if (isDrowsy) {
+      } else if (isWakingUpSleepy) {
         updateMood("Tango · sleepy");
       } else {
         updateMood("Tango");
@@ -649,7 +621,7 @@ export default function InteractiveRobot() {
       tango.rotation.y += (targetRotY - tango.rotation.y) * 0.1;
 
       // Breathing rhythm
-      const breathRate = isNapping ? 1.4 : isDrowsy ? 1.8 : 2.4;
+      const breathRate = isWakingUpSleepy ? 1.6 : 2.4;
       const idleBreath = Math.sin(elapsed * breathRate) * 0.012;
       tango.position.y = 0.18 + idleBreath;
 
@@ -657,7 +629,7 @@ export default function InteractiveRobot() {
       const targetTorsoPitch = isPlayBowing ? 0.24 : 0;
       const targetTorsoY = isPlayBowing
         ? -0.16
-        : isNapping || isDrowsy
+        : isWakingUpSleepy
           ? -0.08
           : -0.05;
       torsoGroup.rotation.x +=
@@ -676,37 +648,33 @@ export default function InteractiveRobot() {
         (targetBackLegPitch - backRightLeg.rotation.x) * 0.12;
 
       // Tail wagging
-      const wagSpeed = isNapping
-        ? 1.5
-        : isPlayBowing || isCatchingTreat
+      const wagSpeed =
+        isPlayBowing || isCatchingTreat
           ? 22
           : isProtestingHead || activeHover
             ? 15
-            : isDrowsy
-              ? 3.2
+            : isWakingUpSleepy
+              ? 2.8
               : 6.5;
-      const wagAmp = isNapping
-        ? 0.06
-        : isPlayBowing || isCatchingTreat
+      const wagAmp =
+        isPlayBowing || isCatchingTreat
           ? 0.58
-          : isDrowsy
-            ? 0.14
+          : isWakingUpSleepy
+            ? 0.12
             : activeHover
               ? 0.44
               : 0.24;
       tailPivot.rotation.z = Math.sin(elapsed * wagSpeed) * wagAmp;
 
-      // Ears: droopy when napping/sleepy, flapping during protest, perked when alert
+      // Ears
       const earFlapWave = isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0;
-      const targetEarAngle = isNapping
-        ? -0.14
-        : isDrowsy
-          ? -0.09
-          : isPlayBowing || isCatchingTreat
-            ? 0.34
-            : activeHover
-              ? 0.24
-              : 0;
+      const targetEarAngle = isWakingUpSleepy
+        ? -0.1
+        : isPlayBowing || isCatchingTreat
+          ? 0.34
+          : activeHover
+            ? 0.24
+            : 0;
       leftEarPivot.rotation.z +=
         (targetEarAngle + earFlapWave - leftEarPivot.rotation.z) * 0.16;
       rightEarPivot.rotation.z +=
@@ -735,41 +703,37 @@ export default function InteractiveRobot() {
 
       // Head posture
       const headShakeYaw = isProtestingHead ? Math.sin(elapsed * 22) * 0.28 : 0;
-      const targetHeadYaw = isNapping ? 0.05 : pointerX * 0.28 + headShakeYaw;
-      const targetHeadPitch = isNapping
-        ? 0.28
-        : isDrowsy
-          ? 0.16 // Slightly heavy, droopy head
-          : isProtestingHead
-            ? -0.12
-            : isPlayBowing
-              ? -0.26
-              : isCatchingTreat
-                ? -0.22
-                : pointerY * 0.16 + scrollTilt;
-      const targetHeadRoll = isNapping
-        ? 0.06
-        : isDrowsy
-          ? 0.08
-          : isProtestingHead
-            ? Math.cos(elapsed * 22) * 0.14
-            : isPlayBowing
-              ? 0.12
-              : activeHover
-                ? 0.08
-                : 0.02;
+      const targetHeadYaw = pointerX * 0.28 + headShakeYaw;
+      const targetHeadPitch = isWakingUpSleepy
+        ? 0.18
+        : isProtestingHead
+          ? -0.12
+          : isPlayBowing
+            ? -0.26
+            : isCatchingTreat
+              ? -0.22
+              : pointerY * 0.16 + scrollTilt;
+      const targetHeadRoll = isWakingUpSleepy
+        ? 0.08
+        : isProtestingHead
+          ? Math.cos(elapsed * 22) * 0.14
+          : isPlayBowing
+            ? 0.12
+            : activeHover
+              ? 0.08
+              : 0.02;
 
       headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * 0.12;
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
       headGroup.rotation.z += (targetHeadRoll - headGroup.rotation.z) * 0.12;
 
-      eyesGroup.position.x = isNapping ? 0 : pointerX * 0.075;
-      eyesGroup.position.y = isNapping ? 0.05 : 0.07 - pointerY * 0.045;
+      eyesGroup.position.x = pointerX * 0.075;
+      eyesGroup.position.y = 0.07 - pointerY * 0.045;
 
       // Facial expressions strictly synced to mood
-      const showHappy = !isNapping && (isPlayBowing || isCatchingTreat);
-      const showProtest = !isNapping && !showHappy && isProtestingHead;
-      const showNormal = !isNapping && !showHappy && !showProtest;
+      const showHappy = isPlayBowing || isCatchingTreat;
+      const showProtest = !showHappy && isProtestingHead;
+      const showNormal = !showHappy && !showProtest;
 
       leftEye.visible = showNormal;
       rightEye.visible = showNormal;
@@ -777,14 +741,14 @@ export default function InteractiveRobot() {
       rightHappyEye.visible = showHappy;
       leftProtestEye.visible = showProtest;
       rightProtestEye.visible = showProtest;
-      leftSleepEye.visible = isNapping;
-      rightSleepEye.visible = isNapping;
+      leftSleepEye.visible = false;
+      rightSleepEye.visible = false;
 
       if (showNormal) {
-        if (isDrowsy) {
-          // Heavy half-closed sleepy eyelids + slow blinks so his face actually looks sleepy!
-          const slowBlink = elapsed % 3.2;
-          const drowsyScale = slowBlink > 2.85 ? 0.12 : 0.42;
+        if (isWakingUpSleepy) {
+          // Heavy half-closed eyelids for the first 6 seconds while waking up
+          const slowBlink = elapsed % 2.8;
+          const drowsyScale = slowBlink > 2.45 ? 0.12 : 0.36;
           leftEye.scale.y += (drowsyScale - leftEye.scale.y) * 0.15;
           rightEye.scale.y += (drowsyScale - rightEye.scale.y) * 0.15;
         } else {
@@ -802,7 +766,6 @@ export default function InteractiveRobot() {
 
     return () => {
       cancelAnimationFrame(frameId);
-      if (bubbleTimeoutId) clearTimeout(bubbleTimeoutId);
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("dblclick", onDoubleClick);
       window.removeEventListener("pointermove", onPointerMove);
@@ -831,19 +794,6 @@ export default function InteractiveRobot() {
       }}
       className="relative flex flex-col items-center select-none"
     >
-      {/* Floating Dog Protest Speech Bubble when Head is Tapped */}
-      <div
-        className={`absolute -top-2 z-10 pointer-events-none transition-all duration-300 ease-out ${
-          dogBubble
-            ? "opacity-100 translate-y-0 scale-100"
-            : "opacity-0 translate-y-1.5 scale-95"
-        }`}
-      >
-        <span className="px-2.5 py-1 text-[11px] italic font-serif text-[#1c1917] bg-[#fbfaf8]/95 border border-[#8c6d46]/35 rounded-full shadow-sm whitespace-nowrap">
-          {dogBubble}
-        </span>
-      </div>
-
       <div
         ref={mountRef}
         className="w-52 h-52 sm:w-56 sm:h-56 cursor-grab touch-none"
