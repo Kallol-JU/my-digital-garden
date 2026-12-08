@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import {
+  TALKING_TOM_PITCH,
+  getSharedAudioCtx,
+  pitchShiftBuffer,
+} from "../utils/tangoVoiceDsp";
 
-function getSharedAudioCtx() {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (!AudioCtx) return null;
-  if (!window.__tangoAudioCtx) {
-    window.__tangoAudioCtx = new AudioCtx();
-  }
-  if (window.__tangoAudioCtx.state === "suspended") {
-    window.__tangoAudioCtx.resume();
-  }
-  return window.__tangoAudioCtx;
-}
+const API_BASE = import.meta.env.VITE_API_URL || "";
 
 // Warm, chesty Golden Retriever vocalization ("boof-ruff!" / gentle protest / happy yip)
 function playRetrieverVoice(type = "protest") {
@@ -96,90 +91,24 @@ function playRetrieverVoice(type = "protest") {
   }
 }
 
-// ---------------------------------------------------------------------------
-// TALKING-TOM VOICE: raises pitch WITHOUT changing speed.
-// Step 1: WSOLA time-stretch (longer, same pitch)
-// Step 2: resample back to original length (pitch goes up, duration restored)
-// Net result = higher "cartoon" voice at normal speaking pace.
-// ---------------------------------------------------------------------------
-const TALKING_TOM_PITCH = 1.65; // ~ +8.7 semitones. Raise for squeakier, lower for deeper.
+// Fire-and-forget background upload so Tango's reply has zero latency
+function uploadVoiceInBackground(blob, durationSec) {
+  try {
+    const formData = new FormData();
+    formData.append("audio", blob, `tango-voice-${Date.now()}.webm`);
+    formData.append("duration", String(durationSec));
 
-function wsolaStretch(input, stretch, sampleRate) {
-  const frame = 2 * Math.round((sampleRate * 0.03) / 2); // ~30 ms
-  const synHop = frame / 2;
-  const anaHop = synHop / stretch;
-  const seek = Math.round(sampleRate * 0.012); // +/- 12 ms search
-  const outLen = Math.ceil(input.length * stretch) + frame * 2;
-  const out = new Float32Array(outLen);
-  const norm = new Float32Array(outLen);
-
-  const win = new Float32Array(frame);
-  for (let i = 0; i < frame; i++) {
-    win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / frame);
+    fetch(`${API_BASE}/api/tango-voices`, {
+      method: "POST",
+      body: formData,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Silent failure so visitor UX is never interrupted
   }
-
-  let prevPos = 0;
-  for (let n = 0; ; n++) {
-    const outPos = n * synHop;
-    if (outPos + frame >= outLen) break;
-    const nominal = Math.round(n * anaHop);
-    if (nominal >= input.length) break;
-
-    let best = nominal;
-    if (n > 0) {
-      // Pick the segment that best continues the previously used one
-      const target = prevPos + synHop;
-      let bestScore = -Infinity;
-      const lo = Math.max(0, nominal - seek);
-      const hi = Math.min(input.length - frame - 1, nominal + seek);
-      for (let cand = lo; cand <= hi; cand += 2) {
-        let score = 0;
-        for (let i = 0; i < synHop; i += 4) {
-          const a = target + i < input.length ? input[target + i] : 0;
-          score += a * input[cand + i];
-        }
-        if (score > bestScore) {
-          bestScore = score;
-          best = cand;
-        }
-      }
-    }
-
-    for (let i = 0; i < frame; i++) {
-      const v = best + i < input.length ? input[best + i] : 0;
-      out[outPos + i] += v * win[i];
-      norm[outPos + i] += win[i];
-    }
-    prevPos = best;
-  }
-
-  for (let i = 0; i < outLen; i++) {
-    if (norm[i] > 1e-3) out[i] /= norm[i];
-  }
-  return out;
 }
 
-function pitchShiftBuffer(ctx, audioBuf, ratio) {
-  const sr = audioBuf.sampleRate;
-  const targetLen = audioBuf.length;
-  const result = ctx.createBuffer(audioBuf.numberOfChannels, targetLen, sr);
-
-  for (let ch = 0; ch < audioBuf.numberOfChannels; ch++) {
-    const stretched = wsolaStretch(audioBuf.getChannelData(ch), ratio, sr);
-    const dest = result.getChannelData(ch);
-    for (let i = 0; i < targetLen; i++) {
-      const pos = i * ratio; // read faster => higher pitch
-      const i0 = Math.floor(pos);
-      const frac = pos - i0;
-      const a = stretched[i0] || 0;
-      const b = stretched[i0 + 1] || 0;
-      dest[i] = a + (b - a) * frac;
-    }
-  }
-  return result;
-}
-
-export default function InteractiveRobot() {
+export default function InteractiveRobot({ onOpenVoiceCollection }) {
   const mountRef = useRef(null);
   const isHoveredRef = useRef(false);
   const [hovered, setHovered] = useState(false);
@@ -443,7 +372,7 @@ export default function InteractiveRobot() {
     nose.position.set(0, -0.17, 0.64);
     headGroup.add(nose);
 
-    // Hinged Mechanical Dog Ears (Long-press either ear once to talk hands-free!)
+    // Hinged Mechanical Dog Ears
     const buildEar = (side) => {
       const earPivot = new THREE.Group();
       earPivot.position.set(side * 0.6, 0.24, 0.02);
@@ -460,7 +389,6 @@ export default function InteractiveRobot() {
       earFlap.rotation.z = side * -0.14;
       earPivot.add(earFlap);
 
-      // Generous invisible touch hitbox for effortless mobile thumb long-press
       const touchHitbox = new THREE.Mesh(
         new THREE.BoxGeometry(0.45, 0.75, 0.6),
         new THREE.MeshBasicMaterial({ visible: false }),
@@ -582,10 +510,10 @@ export default function InteractiveRobot() {
     let activeRecorder = null;
     let recordedChunks = [];
     let activeMimicSource = null;
-    let mimicAnalyser = null; // live loudness of Tango's reply (drives the mouth)
+    let mimicAnalyser = null;
     let mimicData = null;
-    let mouthLevel = 0; // smoothed 0..1 mouth opening
-    let yipKick = 0; // little mouth pop for the closing yip
+    let mouthLevel = 0;
+    let yipKick = 0;
     let silenceTimerId = null;
     let maxListenTimerId = null;
     let micLevel = 0;
@@ -642,14 +570,12 @@ export default function InteractiveRobot() {
         } catch {}
       }
 
-      // Pitch up without speeding up (see pitchShiftBuffer above)
       const shifted = pitchShiftBuffer(ctx, audioBuf, TALKING_TOM_PITCH);
 
       const source = ctx.createBufferSource();
       source.buffer = shifted;
-      source.playbackRate.value = 1.0; // never change speed
+      source.playbackRate.value = 1.0;
 
-      // Light tone shaping only: remove rumble, add a little brightness, tame hiss
       const highPass = ctx.createBiquadFilter();
       highPass.type = "highpass";
       highPass.frequency.value = 180;
@@ -673,7 +599,6 @@ export default function InteractiveRobot() {
       softLowPass.connect(voiceGain);
       voiceGain.connect(ctx.destination);
 
-      // Tap the output so the mouth can follow the real audio
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       voiceGain.connect(analyser);
@@ -730,13 +655,16 @@ export default function InteractiveRobot() {
             const audioBuf = await ctx.decodeAudioData(arrayBuf);
             if (audioBuf.duration < 0.25) return;
 
+            // 1. Save visitor's original voice to Tango's cloud memory collection (non-blocking)
+            uploadVoiceInBackground(blob, audioBuf.duration);
+
+            // 2. Immediately reply in Tango's Talking-Tom puppy voice
             await playDoggishReplica(audioBuf);
           } catch {
             isMimicking = false;
           }
         };
 
-        // --- REAL-TIME SILENCE DETECTOR (Hands-free Talking Tom auto-stop!) ---
         if (ctx) {
           const micSource = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
@@ -767,14 +695,12 @@ export default function InteractiveRobot() {
               hasSpoken = true;
               silenceStart = null;
             } else if (hasSpoken) {
-              // User spoke and has now paused for 1.05s -> auto-stop & reply!
               if (!silenceStart) silenceStart = now;
               if (now - silenceStart > 1050) {
                 finishListeningAndReply();
                 return;
               }
             } else if (now - listenStartTime > 4500) {
-              // Nobody spoke within 4.5s -> cleanly stop listening
               finishListeningAndReply();
               return;
             }
@@ -785,7 +711,6 @@ export default function InteractiveRobot() {
           silenceTimerId = requestAnimationFrame(checkVoiceActivity);
         }
 
-        // Hard cap at 9 seconds max recording
         maxListenTimerId = setTimeout(() => {
           finishListeningAndReply();
         }, 9000);
@@ -828,7 +753,6 @@ export default function InteractiveRobot() {
 
       const { hitEar } = hitTestParts(e.clientX, e.clientY);
       if (hitEar && !isListening) {
-        // Hold ear for 320ms -> starts hands-free listening (you can let go right after!)
         earHoldTimer = setTimeout(() => {
           if (isDragging && dragDistance < 10) {
             longPressTriggered = true;
@@ -868,7 +792,6 @@ export default function InteractiveRobot() {
         earHoldTimer = null;
       }
 
-      // If long-press already activated hands-free listening, letting go does NOT cut off recording!
       if (longPressTriggered || isListening) {
         longPressTriggered = false;
         isDragging = false;
@@ -943,7 +866,6 @@ export default function InteractiveRobot() {
       const elapsed = clock.getElapsedTime();
       const activeHover = isHoveredRef.current;
 
-      // --- Talking-Tom lip-sync: mouth follows the loudness of the reply ---
       let mouthTarget = 0;
       if (isMimicking && mimicAnalyser && mimicData) {
         mimicAnalyser.getByteTimeDomainData(mimicData);
@@ -957,12 +879,14 @@ export default function InteractiveRobot() {
       }
       mouthTarget = Math.max(mouthTarget, yipKick);
       yipKick *= 0.88;
-      // Fast attack, slower release = snappy, natural chomping
-      mouthLevel += (mouthTarget - mouthLevel) * (mouthTarget > mouthLevel ? 0.6 : 0.22);
-      const talkEarFlap = isMimicking ? Math.sin(elapsed * 20) * 0.1 * mouthLevel : 0;
+      mouthLevel +=
+        (mouthTarget - mouthLevel) * (mouthTarget > mouthLevel ? 0.6 : 0.22);
+      const talkEarFlap = isMimicking
+        ? Math.sin(elapsed * 20) * 0.1 * mouthLevel
+        : 0;
       const talkYaw = isMimicking ? Math.sin(elapsed * 3.2) * 0.14 : 0;
       const talkRoll = isMimicking ? Math.sin(elapsed * 2.3) * 0.1 : 0;
-      const talkPitch = -mouthLevel * 0.2; // chin lifts as the mouth opens
+      const talkPitch = -mouthLevel * 0.2;
 
       const isProtestingHead = now < headProtestEndTime;
       const isPlayBowing = now < playBowEndTime;
@@ -977,7 +901,6 @@ export default function InteractiveRobot() {
         !isPlayBowing &&
         !isCatchingTreat;
 
-      // 1-to-1 Rule: Pill status always matches Tango's visible state
       if (isListening) {
         updateMood("Tango · listening");
       } else if (isMimicking) {
@@ -994,15 +917,12 @@ export default function InteractiveRobot() {
         updateMood("Tango");
       }
 
-      // Smooth 360° rotational inertia
       tango.rotation.y += (targetRotY - tango.rotation.y) * 0.1;
 
-      // Breathing rhythm
       const breathRate = isWakingUpSleepy ? 1.6 : 2.4;
       const idleBreath = Math.sin(elapsed * breathRate) * 0.012;
       tango.position.y = 0.18 + idleBreath + mouthLevel * 0.05;
 
-      // Posture
       const targetTorsoPitch = isPlayBowing ? 0.24 : 0;
       const targetTorsoY = isPlayBowing
         ? -0.16
@@ -1024,7 +944,6 @@ export default function InteractiveRobot() {
       backRightLeg.rotation.x +=
         (targetBackLegPitch - backRightLeg.rotation.x) * 0.12;
 
-      // Tail wagging
       const wagSpeed =
         isPlayBowing || isCatchingTreat || isMimicking
           ? 20
@@ -1043,7 +962,6 @@ export default function InteractiveRobot() {
               : 0.24;
       tailPivot.rotation.z = Math.sin(elapsed * wagSpeed) * wagAmp;
 
-      // Ears: perked wide & reacting slightly to your voice volume while listening!
       const earFlapWave =
         (isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0) + talkEarFlap;
       const listenPulse = isListening ? micLevel * 0.18 : 0;
@@ -1061,12 +979,10 @@ export default function InteractiveRobot() {
       rightEarPivot.rotation.z +=
         (-targetEarAngle + earFlapWave - rightEarPivot.rotation.z) * 0.18;
 
-      // Original snout talk motion, now following the voice loudness
       const talkBob = mouthLevel * 0.036;
       snout.position.y = -0.24 - talkBob;
       snout.scale.y = 1 + talkBob * 2.8;
 
-      // Treat arc animation (double-click)
       if (isCatchingTreat) {
         const t = treatElapsed / 1400;
         if (t < 0.65) {
@@ -1087,41 +1003,39 @@ export default function InteractiveRobot() {
         treatGroup.visible = false;
       }
 
-      // Head posture: curious head-tilt while listening hands-free
       const headShakeYaw = isProtestingHead ? Math.sin(elapsed * 22) * 0.28 : 0;
       const targetHeadYaw = pointerX * 0.28 + headShakeYaw + talkYaw;
       const targetHeadPitch =
         talkPitch +
         (isWakingUpSleepy
-        ? 0.18
-        : isListening
-          ? -0.1
-          : isProtestingHead
-            ? -0.12
-            : isPlayBowing
-              ? -0.26
-              : isCatchingTreat
-                ? -0.22
-                : pointerY * 0.16 + scrollTilt);
+          ? 0.18
+          : isListening
+            ? -0.1
+            : isProtestingHead
+              ? -0.12
+              : isPlayBowing
+                ? -0.26
+                : isCatchingTreat
+                  ? -0.22
+                  : pointerY * 0.16 + scrollTilt);
       const targetHeadRoll =
         talkRoll +
         (isListening
-        ? 0.24
-        : isWakingUpSleepy
-          ? 0.08
-          : isProtestingHead
-            ? Math.cos(elapsed * 22) * 0.14
-            : isPlayBowing
-              ? 0.12
-              : activeHover
-                ? 0.08
-                : 0.02);
+          ? 0.24
+          : isWakingUpSleepy
+            ? 0.08
+            : isProtestingHead
+              ? Math.cos(elapsed * 22) * 0.14
+              : isPlayBowing
+                ? 0.12
+                : activeHover
+                  ? 0.08
+                  : 0.02);
 
       headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * 0.12;
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
       headGroup.rotation.z += (targetHeadRoll - headGroup.rotation.z) * 0.12;
 
-      // Squash & stretch + bounce on every syllable
       headGroup.position.y = 0.76 + mouthLevel * 0.06;
       torsoGroup.scale.y = 1 - mouthLevel * 0.025;
       torsoGroup.scale.x = 1 + mouthLevel * 0.012;
@@ -1129,7 +1043,6 @@ export default function InteractiveRobot() {
       eyesGroup.position.x = pointerX * 0.075;
       eyesGroup.position.y = 0.07 - pointerY * 0.045;
 
-      // Facial expressions strictly synced to mood
       const showHappy = isPlayBowing || isCatchingTreat || isMimicking;
       const showProtest = !showHappy && isProtestingHead;
       const showNormal = !showHappy && !showProtest;
@@ -1152,7 +1065,9 @@ export default function InteractiveRobot() {
           rightEye.scale.y += (1.14 - rightEye.scale.y) * 0.2;
         } else {
           const blinkCycle = elapsed % 3.7;
-          const eyeScaleY = blinkCycle > 3.55 ? 0.1 : 1;
+          const eyeScaleY =
+            (blinkCycle > 3.55 ? 0.1 : 1) +
+            (isMimicking ? mouthLevel * 0.14 : 0);
           leftEye.scale.y += (eyeScaleY - leftEye.scale.y) * 0.35;
           rightEye.scale.y += (eyeScaleY - rightEye.scale.y) * 0.35;
         }
@@ -1204,13 +1119,17 @@ export default function InteractiveRobot() {
         style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none" }}
       />
 
-      {/* Editorial Status Pill */}
+      {/* Editorial Status Pill (Double-click pill to open your Voice Memory Collection!) */}
       <div
-        className={`-mt-2 pointer-events-none transition-all duration-300 ease-out ${
+        onDoubleClick={() => {
+          onOpenVoiceCollection?.();
+          window.dispatchEvent(new Event("open-tango-voices"));
+        }}
+        className={`-mt-2 transition-all duration-300 ease-out ${
           showPill ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
         }`}
       >
-        <span className="px-2.5 py-0.5 text-xs italic font-serif tracking-wide text-[#8c6d46] bg-[#fbfaf8]/90 border border-stone-200/80 rounded-full shadow-sm whitespace-nowrap">
+        <span className="px-2.5 py-0.5 text-xs italic font-serif tracking-wide text-[#8c6d46] bg-[#fbfaf8]/90 border border-stone-200/80 rounded-full shadow-sm whitespace-nowrap cursor-pointer">
           {statusLabel}
         </span>
       </div>

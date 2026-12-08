@@ -3,11 +3,15 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const apiRoutes = require("./routes/api");
+const tangoVoiceRoutes = require("./routes/tangoVoiceRoutes");
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json());
+
+app.use("/api/tango-voices", tangoVoiceRoutes);
 app.use("/api", apiRoutes);
 
 mongoose
