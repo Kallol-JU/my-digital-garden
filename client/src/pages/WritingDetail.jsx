@@ -4,7 +4,10 @@ import axios from "axios";
 import ReactMarkdown from "react-markdown";
 import BlogAudioPlayer from "../components/BlogAudioPlayer";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
+const RAW_API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8080")
+  .replace(/\/api\/?$/, "")
+  .replace(/\/$/, "");
+const API_URL = `${RAW_API}/api`;
 
 const formatFullDate = (dateStr) => {
   if (!dateStr) return "";
@@ -38,7 +41,6 @@ export default function WritingDetail() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    setHasLiked(Boolean(localStorage.getItem(`liked_post_${slug}`)));
 
     const fetchPostAndList = async () => {
       setLoading(true);
@@ -50,6 +52,13 @@ export default function WritingDetail() {
 
         setPost(postRes.data);
         setLikes(getLikeCount(postRes.data.likes));
+
+        const visitorId = localStorage.getItem("garden_visitor_id");
+        if (Array.isArray(postRes.data.likes) && visitorId) {
+          setHasLiked(postRes.data.likes.includes(visitorId));
+        } else {
+          setHasLiked(Boolean(localStorage.getItem(`liked_post_${slug}`)));
+        }
 
         const sorted = [...(listRes.data || [])].sort(
           (a, b) =>
@@ -67,26 +76,42 @@ export default function WritingDetail() {
   }, [slug]);
 
   const handleLike = async () => {
-    if (hasLiked) return;
-    try {
-      setHasLiked(true);
-      setLikes((prev) => prev + 1);
-      localStorage.setItem(`liked_post_${slug}`, "true");
+    const prevLiked = hasLiked;
+    const prevLikes = likes;
 
-      let visitorId = localStorage.getItem("garden_visitor_id");
-      if (!visitorId) {
-        visitorId = crypto.randomUUID();
-        localStorage.setItem("garden_visitor_id", visitorId);
+    // Optimistic toggle
+    setHasLiked(!prevLiked);
+    setLikes(prevLiked ? Math.max(0, prevLikes - 1) : prevLikes + 1);
+
+    try {
+      let userId = localStorage.getItem("garden_visitor_id");
+      if (!userId) {
+        userId =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        localStorage.setItem("garden_visitor_id", userId);
       }
 
-      const res = await axios.post(`${API_URL}/writings/${slug}/like`, {
-        visitorId,
+      const res = await axios.put(`${API_URL}/writings/${slug}/like`, {
+        userId,
       });
-      if (res.data?.likes !== undefined) {
-        setLikes(getLikeCount(res.data.likes));
+
+      if (res.data?.likesCount !== undefined) {
+        setLikes(res.data.likesCount);
+      }
+      if (res.data?.hasLiked !== undefined) {
+        setHasLiked(res.data.hasLiked);
+        if (res.data.hasLiked) {
+          localStorage.setItem(`liked_post_${slug}`, "true");
+        } else {
+          localStorage.removeItem(`liked_post_${slug}`);
+        }
       }
     } catch (err) {
       console.error("Failed to like post:", err);
+      setHasLiked(prevLiked);
+      setLikes(prevLikes);
     }
   };
 
@@ -144,7 +169,7 @@ export default function WritingDetail() {
           <span>·</span>
           <button
             onClick={handleLike}
-            title={hasLiked ? "Liked" : "Appreciate this post"}
+            title={hasLiked ? "Unlike" : "Appreciate this post"}
             className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
               hasLiked ? "text-sepia" : "text-sepia/75 hover:text-sepia"
             }`}
