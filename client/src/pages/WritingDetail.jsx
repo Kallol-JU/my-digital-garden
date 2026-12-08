@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useParams, Link } from "react-router-dom";
 import axios from "axios";
 import ReactMarkdown from "react-markdown";
+import BlogAudioPlayer from "../components/BlogAudioPlayer";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
 
@@ -151,7 +152,24 @@ export default function WritingDetail() {
             <span>♥</span>
             <span>{likes}</span>
           </button>
+
+          {/* Desktop Speaker Pill (inline with metadata row) */}
+          <span className="hidden sm:inline">·</span>
+          <BlogAudioPlayer
+            variant="desktop"
+            title={post.title}
+            subtitle={post.description}
+            content={post.content}
+          />
         </div>
+
+        {/* Mobile Tactile Audio Bar (below metadata row, zero-hover) */}
+        <BlogAudioPlayer
+          variant="mobile"
+          title={post.title}
+          subtitle={post.description}
+          content={post.content}
+        />
 
         <div className="w-10 border-t border-sepia/40 mx-auto mt-7" />
       </header>

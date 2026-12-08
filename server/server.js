@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const apiRoutes = require("./routes/api");
 const tangoVoiceRoutes = require("./routes/tangoVoiceRoutes");
+const narrateRoute = require("./routes/narrateRoute");
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.use(express.json());
 
 app.use("/api/tango-voices", tangoVoiceRoutes);
 app.use("/api", apiRoutes);
+app.use("/api/narrate", narrateRoute);
 
 mongoose
   .connect(process.env.MONGO_URI)
