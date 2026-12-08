@@ -5,7 +5,9 @@ import {
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
 
-const API_BASE = import.meta.env.VITE_API_URL || "";
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  "".replace(/\/api\/?$/, "").replace(/\/$/, "");
 
 export default function TangoVoiceCollection({ isOpen, onClose }) {
   const [adminKey, setAdminKey] = useState(
@@ -45,7 +47,11 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
       });
       if (!res.ok) {
         setIsUnlocked(false);
-        setError("Invalid passcode");
+        setError(
+          res.status === 401
+            ? "Invalid passcode"
+            : `Server error (${res.status}) — check Render deployment`,
+        );
         setLoading(false);
         return;
       }

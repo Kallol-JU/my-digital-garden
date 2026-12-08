@@ -8,7 +8,9 @@ import {
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
 
-const API_BASE = import.meta.env.VITE_API_URL || "";
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  "".replace(/\/api\/?$/, "").replace(/\/$/, "");
 
 // Warm, chesty Golden Retriever vocalization ("boof-ruff!" / gentle protest / happy yip)
 function playRetrieverVoice(type = "protest") {
