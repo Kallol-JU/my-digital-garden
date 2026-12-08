@@ -5,9 +5,9 @@ import {
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
 
-const API_BASE =
-  import.meta.env.VITE_API_URL ||
-  "".replace(/\/api\/?$/, "").replace(/\/$/, "");
+const API_BASE = (import.meta.env.VITE_API_URL || "")
+  .replace(/\/api\/?$/, "")
+  .replace(/\/$/, "");
 
 export default function TangoVoiceCollection({ isOpen, onClose }) {
   const [adminKey, setAdminKey] = useState(
@@ -18,7 +18,7 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [playingId, setPlayingId] = useState(null);
-  const [playMode, setPlayMode] = useState("puppy"); // "puppy" | "original"
+  const [playMode, setPlayMode] = useState("puppy");
 
   const activeAudioRef = useRef(null);
   const activeSourceRef = useRef(null);
@@ -50,7 +50,7 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
         setError(
           res.status === 401
             ? "Invalid passcode"
-            : `Server error (${res.status}) — check Render deployment`,
+            : `Server error (${res.status}) — check backend`,
         );
         setLoading(false);
         return;
@@ -92,7 +92,6 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
         audio.onerror = () => setPlayingId(null);
         await audio.play();
       } else {
-        // Fetch and run through Tango's exact Talking-Tom WSOLA puppy pitch shifter
         const ctx = getSharedAudioCtx();
         const res = await fetch(voice.audioUrl);
         const arrayBuf = await res.arrayBuffer();
@@ -174,7 +173,6 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
           </form>
         ) : (
           <div className="mt-3">
-            {/* Playback Mode Toggle */}
             <div className="flex items-center justify-between bg-stone-100 p-1 rounded-lg mb-3 text-[11px]">
               <button
                 onClick={() => {
@@ -204,7 +202,6 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
               </button>
             </div>
 
-            {/* Voice Clips List */}
             <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
               {voices.length === 0 ? (
                 <p className="text-xs text-stone-400 text-center py-8">
