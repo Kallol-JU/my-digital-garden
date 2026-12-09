@@ -10,9 +10,8 @@ export default function Resume() {
         </p>
 
         <a
-          href="/resume.pdf"
-          target="_blank"
-          rel="noopener noreferrer"
+          href="/Kallol_resume.pdf"
+          download
           className="inline-block text-xs italic text-[#6b665f] underline decoration-stone-300 underline-offset-4 hover:text-[#8c6d46] hover:decoration-[#8c6d46] transition-colors"
         >
           Download PDF
