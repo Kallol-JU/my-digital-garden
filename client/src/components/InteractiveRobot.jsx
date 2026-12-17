@@ -7,10 +7,11 @@ import {
   getSharedAudioCtx,
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
+import { listenForKashak } from "../utils/tangoSecret";
 
-const API_BASE =
-  import.meta.env.VITE_API_URL ||
-  "".replace(/\/api\/?$/, "").replace(/\/$/, "");
+const API_BASE = (import.meta.env.VITE_API_URL || "")
+  .replace(/\/api\/?$/, "")
+  .replace(/\/$/, "");
 
 // Warm, chesty Golden Retriever vocalization ("boof-ruff!" / gentle protest / happy yip)
 function playRetrieverVoice(type = "protest") {
@@ -85,6 +86,9 @@ function playRetrieverVoice(type = "protest") {
       triggerSyllable(now + 0.17, 0.22, 160, 210, 115, 0.17);
     } else if (type === "end-yip") {
       triggerSyllable(now, 0.12, 220, 320, 180, 0.16);
+    } else if (type === "welcome") {
+      triggerSyllable(now, 0.13, 210, 310, 190, 0.18);
+      triggerSyllable(now + 0.16, 0.16, 230, 340, 200, 0.2);
     } else {
       triggerSyllable(now, 0.15, 195, 290, 165, 0.2);
     }
@@ -113,8 +117,12 @@ function uploadVoiceInBackground(blob, durationSec) {
 export default function InteractiveRobot({ onOpenVoiceCollection }) {
   const mountRef = useRef(null);
   const isHoveredRef = useRef(false);
+  const triggerTrickRef = useRef(null);
+
   const [hovered, setHovered] = useState(false);
   const [statusLabel, setStatusLabel] = useState("Tango");
+  const [kashakMode, setKashakMode] = useState(false);
+  const [welcomeNote, setWelcomeNote] = useState("hi Kashak");
 
   useEffect(() => {
     const container = mountRef.current;
@@ -498,11 +506,16 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       !lastVisit || nowWall - lastVisit > 10 * 60 * 1000;
     let wakeUpFinishTime = isReturningAfterBreak ? performance.now() + 6000 : 0;
 
-    // Behavioral Timers & Hands-Free Mimicry State
+    // Behavioral Timers & Owner Dance/Trick State
     let headProtestEndTime = 0;
     let playBowEndTime = 0;
     let treatStartTime = 0;
+    let danceStartTime = null;
+    const DANCE_DURATION = 5000;
+    let petEndTime = 0;
     let currentMood = "Tango";
+    let welcomeBannerActive = false;
+    let welcomeBannerTimeout = null;
 
     let earHoldTimer = null;
     let longPressTriggered = false;
@@ -530,6 +543,45 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     const markActive = () => {
       localStorage.setItem("tango_last_active", String(Date.now()));
     };
+
+    // Expose interactive tricks to the Kashak playbar
+    triggerTrickRef.current = (trick, customNote) => {
+      wakeUpFinishTime = 0;
+      markActive();
+      const tNow = performance.now();
+
+      if (trick === "dance") {
+        danceStartTime = tNow;
+        setWelcomeNote(customNote || "dancing for you");
+        playRetrieverVoice("welcome");
+      } else if (trick === "bow") {
+        playBowEndTime = tNow + 1800;
+        setWelcomeNote("playful bow!");
+        playRetrieverVoice("happy");
+      } else if (trick === "pet") {
+        petEndTime = tNow + 2500;
+        setWelcomeNote("good boy mode");
+        playRetrieverVoice("end-yip");
+      } else if (trick === "treat") {
+        treatStartTime = tNow;
+        treatGroup.visible = true;
+        setWelcomeNote("nom nom treat!");
+        setTimeout(() => playRetrieverVoice("happy"), 650);
+      }
+    };
+
+    // Listen for Kashak recognition (desktop keystrokes OR mobile TangoVoiceCollection input)
+    const cleanupKashak = listenForKashak((name) => {
+      setKashakMode(true);
+      setHovered(true);
+      welcomeBannerActive = true;
+      if (welcomeBannerTimeout) clearTimeout(welcomeBannerTimeout);
+      welcomeBannerTimeout = setTimeout(() => {
+        welcomeBannerActive = false;
+      }, DANCE_DURATION);
+
+      triggerTrickRef.current?.("dance", `oh! hi ${name}`);
+    });
 
     const cleanupListeningTimers = () => {
       if (silenceTimerId) {
@@ -868,6 +920,31 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const elapsed = clock.getElapsedTime();
       const activeHover = isHoveredRef.current;
 
+      // Smooth 3-phase envelope for the 5-second Kashak dance (0 -> 1 -> 0)
+      let danceIntensity = 0;
+      if (danceStartTime !== null) {
+        const danceElapsed = now - danceStartTime;
+        if (danceElapsed >= DANCE_DURATION) {
+          danceStartTime = null;
+          danceIntensity = 0;
+        } else {
+          if (danceElapsed < 400) {
+            danceIntensity = danceElapsed / 400;
+          } else if (danceElapsed > DANCE_DURATION - 800) {
+            danceIntensity = (DANCE_DURATION - danceElapsed) / 800;
+          } else {
+            danceIntensity = 1;
+          }
+          // Smoothstep easing so Tango starts and settles gently with zero snapping
+          danceIntensity =
+            danceIntensity * danceIntensity * (3 - 2 * danceIntensity);
+        }
+      }
+      const isDancing = danceIntensity > 0;
+      const danceBeat = now * 0.011;
+
+      const isBeingPet = now < petEndTime;
+
       let mouthTarget = 0;
       if (isMimicking && mimicAnalyser && mimicData) {
         mimicAnalyser.getByteTimeDomainData(mimicData);
@@ -901,12 +978,20 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         !isMimicking &&
         !isProtestingHead &&
         !isPlayBowing &&
-        !isCatchingTreat;
+        !isCatchingTreat &&
+        !isDancing &&
+        !isBeingPet;
 
       if (isListening) {
         updateMood("Tango · listening");
       } else if (isMimicking) {
         updateMood("Tango · talking");
+      } else if (isDancing) {
+        updateMood(
+          welcomeBannerActive ? "Tango · hi Kashak!" : "Tango · dancing",
+        );
+      } else if (isBeingPet) {
+        updateMood("Tango · good boy");
       } else if (isProtestingHead) {
         updateMood("Tango · boof!");
       } else if (isCatchingTreat) {
@@ -923,9 +1008,13 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
 
       const breathRate = isWakingUpSleepy ? 1.6 : 2.4;
       const idleBreath = Math.sin(elapsed * breathRate) * 0.012;
-      tango.position.y = 0.18 + idleBreath + mouthLevel * 0.05;
+      const danceBounce = Math.abs(Math.sin(danceBeat)) * 0.14 * danceIntensity;
+      tango.position.y = 0.18 + idleBreath + mouthLevel * 0.05 + danceBounce;
+      tango.rotation.z = Math.sin(danceBeat * 0.5) * 0.1 * danceIntensity;
 
-      const targetTorsoPitch = isPlayBowing ? 0.24 : 0;
+      const targetTorsoPitch = isPlayBowing
+        ? 0.24
+        : Math.sin(danceBeat) * 0.06 * danceIntensity;
       const targetTorsoY = isPlayBowing
         ? -0.16
         : isWakingUpSleepy
@@ -935,44 +1024,58 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         (targetTorsoPitch - torsoGroup.rotation.x) * 0.12;
       torsoGroup.position.y += (targetTorsoY - torsoGroup.position.y) * 0.12;
 
-      const targetFrontLegPitch = isPlayBowing ? -0.32 : 0;
-      const targetBackLegPitch = isPlayBowing ? 0.12 : 0;
+      const danceStepA = Math.sin(danceBeat) * 0.28 * danceIntensity;
+      const danceStepB = -danceStepA;
+      const targetFrontLegPitch = isPlayBowing ? -0.32 : danceStepA;
+      const targetBackLegPitch = isPlayBowing ? 0.12 : danceStepB;
       frontLeftLeg.rotation.x +=
-        (targetFrontLegPitch - frontLeftLeg.rotation.x) * 0.12;
+        (targetFrontLegPitch - frontLeftLeg.rotation.x) * 0.15;
       frontRightLeg.rotation.x +=
-        (targetFrontLegPitch - frontRightLeg.rotation.x) * 0.12;
+        ((isPlayBowing ? -0.32 : danceStepB) - frontRightLeg.rotation.x) * 0.15;
       backLeftLeg.rotation.x +=
-        (targetBackLegPitch - backLeftLeg.rotation.x) * 0.12;
+        (targetBackLegPitch - backLeftLeg.rotation.x) * 0.15;
       backRightLeg.rotation.x +=
-        (targetBackLegPitch - backRightLeg.rotation.x) * 0.12;
+        ((isPlayBowing ? 0.12 : danceStepA) - backRightLeg.rotation.x) * 0.15;
 
       const wagSpeed =
-        isPlayBowing || isCatchingTreat || isMimicking
-          ? 20
+        isDancing ||
+        isBeingPet ||
+        isPlayBowing ||
+        isCatchingTreat ||
+        isMimicking
+          ? 22
           : isProtestingHead || activeHover || isListening
             ? 14
             : isWakingUpSleepy
               ? 2.8
               : 6.5;
       const wagAmp =
-        isPlayBowing || isCatchingTreat || isMimicking
-          ? 0.54
-          : isWakingUpSleepy
-            ? 0.12
-            : activeHover || isListening
-              ? 0.42
-              : 0.24;
+        isDancing || isBeingPet
+          ? 0.62
+          : isPlayBowing || isCatchingTreat || isMimicking
+            ? 0.54
+            : isWakingUpSleepy
+              ? 0.12
+              : activeHover || isListening
+                ? 0.42
+                : 0.24;
       tailPivot.rotation.z = Math.sin(elapsed * wagSpeed) * wagAmp;
 
       const earFlapWave =
-        (isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0) + talkEarFlap;
+        (isProtestingHead ? Math.sin(elapsed * 26) * 0.22 : 0) +
+        (isDancing ? Math.sin(danceBeat) * 0.2 * danceIntensity : 0) +
+        talkEarFlap;
       const listenPulse = isListening ? micLevel * 0.18 : 0;
       const targetEarAngle = isListening
         ? 0.38 + listenPulse
         : isWakingUpSleepy
           ? -0.1
-          : isPlayBowing || isCatchingTreat || isMimicking
-            ? 0.32
+          : isDancing ||
+              isBeingPet ||
+              isPlayBowing ||
+              isCatchingTreat ||
+              isMimicking
+            ? 0.34
             : activeHover
               ? 0.24
               : 0;
@@ -1006,7 +1109,11 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       }
 
       const headShakeYaw = isProtestingHead ? Math.sin(elapsed * 22) * 0.28 : 0;
-      const targetHeadYaw = pointerX * 0.28 + headShakeYaw + talkYaw;
+      const danceHeadYaw = Math.sin(danceBeat * 0.5) * 0.16 * danceIntensity;
+      const danceHeadRoll =
+        Math.sin(danceBeat * 0.5 + 0.6) * 0.18 * danceIntensity;
+      const targetHeadYaw =
+        pointerX * 0.28 + headShakeYaw + talkYaw + danceHeadYaw;
       const targetHeadPitch =
         talkPitch +
         (isWakingUpSleepy
@@ -1022,17 +1129,20 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
                   : pointerY * 0.16 + scrollTilt);
       const targetHeadRoll =
         talkRoll +
+        danceHeadRoll +
         (isListening
           ? 0.24
           : isWakingUpSleepy
             ? 0.08
             : isProtestingHead
               ? Math.cos(elapsed * 22) * 0.14
-              : isPlayBowing
-                ? 0.12
-                : activeHover
-                  ? 0.08
-                  : 0.02);
+              : isBeingPet
+                ? Math.sin(elapsed * 6) * 0.12
+                : isPlayBowing
+                  ? 0.12
+                  : activeHover
+                    ? 0.08
+                    : 0.02);
 
       headGroup.rotation.y += (targetHeadYaw - headGroup.rotation.y) * 0.12;
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
@@ -1045,7 +1155,12 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       eyesGroup.position.x = pointerX * 0.075;
       eyesGroup.position.y = 0.07 - pointerY * 0.045;
 
-      const showHappy = isPlayBowing || isCatchingTreat || isMimicking;
+      const showHappy =
+        isDancing ||
+        isBeingPet ||
+        isPlayBowing ||
+        isCatchingTreat ||
+        isMimicking;
       const showProtest = !showHappy && isProtestingHead;
       const showNormal = !showHappy && !showProtest;
 
@@ -1082,6 +1197,8 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
 
     return () => {
       cancelAnimationFrame(frameId);
+      cleanupKashak();
+      if (welcomeBannerTimeout) clearTimeout(welcomeBannerTimeout);
       if (earHoldTimer) clearTimeout(earHoldTimer);
       stopStreamTracks();
       container.removeEventListener("pointerdown", onPointerDown);
@@ -1101,7 +1218,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     };
   }, []);
 
-  const showPill = hovered || statusLabel !== "Tango";
+  const showPill = hovered || statusLabel !== "Tango" || kashakMode;
 
   return (
     <div
@@ -1135,6 +1252,48 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
           {statusLabel}
         </span>
       </div>
+
+      {/* Special Interactive Kashak Playbar (only visible after typing "kashak") */}
+      {kashakMode && (
+        <div className="mt-2.5 flex flex-col items-center gap-1.5">
+          <span className="text-[11px] italic font-serif text-[#8c6d46]/90">
+            {welcomeNote}
+          </span>
+          <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#fbfaf8]/95 border border-stone-200/90 shadow-sm text-[11px] font-mono text-stone-700">
+            <button
+              onClick={() => triggerTrickRef.current?.("dance")}
+              className="px-2 py-0.5 rounded-full hover:bg-stone-100 hover:text-stone-900 transition cursor-pointer"
+            >
+              Dance
+            </button>
+            <button
+              onClick={() => triggerTrickRef.current?.("bow")}
+              className="px-2 py-0.5 rounded-full hover:bg-stone-100 hover:text-stone-900 transition cursor-pointer"
+            >
+              Bow
+            </button>
+            <button
+              onClick={() => triggerTrickRef.current?.("pet")}
+              className="px-2 py-0.5 rounded-full hover:bg-stone-100 hover:text-stone-900 transition cursor-pointer"
+            >
+              Pet
+            </button>
+            <button
+              onClick={() => triggerTrickRef.current?.("treat")}
+              className="px-2 py-0.5 rounded-full hover:bg-stone-100 hover:text-stone-900 transition cursor-pointer"
+            >
+              Treat
+            </button>
+            <button
+              onClick={() => setKashakMode(false)}
+              className="pl-1 pr-1.5 text-stone-400 hover:text-stone-800 transition cursor-pointer"
+              title="Close"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
