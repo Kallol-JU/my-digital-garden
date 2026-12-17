@@ -5,6 +5,8 @@ import {
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
 
+import { triggerKashakMode } from "../utils/tangoSecret";
+
 const API_BASE = (import.meta.env.VITE_API_URL || "")
   .replace(/\/api\/?$/, "")
   .replace(/\/$/, "");
@@ -151,6 +153,13 @@ export default function TangoVoiceCollection({ isOpen, onClose }) {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (adminKey.trim().toLowerCase() === "kashak") {
+                setAdminKey("");
+                setError("");
+                onClose();
+                setTimeout(() => triggerKashakMode(), 150);
+                return;
+              }
               fetchVoices(adminKey);
             }}
             className="mt-4 space-y-3"
