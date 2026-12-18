@@ -13,10 +13,34 @@ import { Analytics } from "@vercel/analytics/react";
 import Resume from "./pages/Resume";
 import Library from "./pages/Library";
 import TangoVoiceCollection from "./components/TangoVoiceCollection";
+import SnowEffect from "./components/SnowEffect";
+
+const SNOW_STORAGE_KEY = "garden-snow-enabled";
 
 function App() {
   const adminRoute = import.meta.env.VITE_ADMIN_ROUTE || "kallol-admin";
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [snowEnabled, setSnowEnabled] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(SNOW_STORAGE_KEY);
+      if (saved !== null) return saved === "true";
+      return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return true;
+    }
+  });
+
+  const handleToggleSnow = () => {
+    setSnowEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SNOW_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     // Open automatically if ?tango-voices=1 is present in the URL
@@ -34,8 +58,18 @@ function App() {
 
   return (
     <>
+      <SnowEffect enabled={snowEnabled} />
+
       <Routes>
-        <Route path="/" element={<Layout />}>
+        <Route
+          path="/"
+          element={
+            <Layout
+              snowEnabled={snowEnabled}
+              onToggleSnow={handleToggleSnow}
+            />
+          }
+        >
           <Route index element={<Home />} />
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:slug" element={<ProjectDetail />} />

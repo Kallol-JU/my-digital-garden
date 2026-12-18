@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, Outlet } from "react-router-dom";
+import { Snowflake } from "lucide-react";
 
 const NAV_ITEMS = [
   {
@@ -47,7 +48,7 @@ const ELSEWHERE_LINKS = [
   { label: "Instagram", href: "https://instagram.com" },
 ];
 
-export default function Layout({ children, onOpenAI }) {
+export default function Layout({ children, onOpenAI, snowEnabled = true, onToggleSnow }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredItem, setHoveredItem] = useState(null);
   const location = useLocation();
@@ -86,17 +87,36 @@ export default function Layout({ children, onOpenAI }) {
           Kallol
         </Link>
 
-        <button
-          onClick={() => setMenuOpen(true)}
-          aria-label="Open site index"
-          className="group inline-flex items-center gap-2 text-xs italic text-[#6b665f] hover:text-[#1c1917] transition-colors cursor-pointer"
-        >
-          <span className="inline-flex flex-col gap-[3px] w-3">
-            <span className="h-[1px] w-full bg-current transition-transform duration-300 group-hover:translate-x-0.5" />
-            <span className="h-[1px] w-2/3 bg-current transition-all duration-300 group-hover:w-full" />
-          </span>
-          <span>index</span>
-        </button>
+        <div className="flex items-center gap-4">
+          {onToggleSnow && (
+            <button
+              type="button"
+              onClick={onToggleSnow}
+              aria-label={snowEnabled ? "Pause snow" : "Turn on snow"}
+              aria-pressed={snowEnabled}
+              title={snowEnabled ? "Pause snow" : "Turn on snow"}
+              className={`p-1 -m-1 transition-all duration-300 cursor-pointer ${
+                snowEnabled
+                  ? "text-[#7c8fa6] hover:text-[#1c1917]"
+                  : "text-[#6b665f]/40 hover:text-[#6b665f]"
+              }`}
+            >
+              <Snowflake className="w-3.5 h-3.5" strokeWidth={1.5} />
+            </button>
+          )}
+
+          <button
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open site index"
+            className="group inline-flex items-center gap-2 text-xs italic text-[#6b665f] hover:text-[#1c1917] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex flex-col gap-[3px] w-3">
+              <span className="h-[1px] w-full bg-current transition-transform duration-300 group-hover:translate-x-0.5" />
+              <span className="h-[1px] w-2/3 bg-current transition-all duration-300 group-hover:w-full" />
+            </span>
+            <span>index</span>
+          </button>
+        </div>
       </header>
 
       {/* Main Page Content */}
