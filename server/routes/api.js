@@ -10,6 +10,8 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 const genAI = geminiApiKey ? new GoogleGenerativeAI(geminiApiKey) : null;
 
+res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+
 // GET all projects
 router.get("/projects", async (req, res) => {
   try {

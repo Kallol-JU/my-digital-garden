@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import axios from "axios";
-import InteractiveSprout from "../components/InteractiveSprout";
 import InteractiveRobot from "../components/InteractiveRobot";
+import { fetchWithCache, getCached } from "../utils/apiCache";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8080/api";
 
@@ -27,26 +26,42 @@ const extractFirstImage = (markdown = "") => {
 };
 
 export default function Home() {
-  const [writings, setWritings] = useState([]);
-  const [projects, setProjects] = useState([]);
-  const [timeline, setTimeline] = useState([]);
-  const [books, setBooks] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [writings, setWritings] = useState(
+    () => getCached("writings")?.data || [],
+  );
+  const [projects, setProjects] = useState(
+    () => getCached("projects")?.data || [],
+  );
+  const [timeline, setTimeline] = useState(
+    () => getCached("timeline")?.data || [],
+  );
+  const [books, setBooks] = useState(() => getCached("books")?.data || []);
+  const [loading, setLoading] = useState(
+    () => !getCached("writings")?.data && !getCached("projects")?.data,
+  );
 
   useEffect(() => {
     const fetchAll = async () => {
       try {
         const [wRes, pRes, tRes, bRes] = await Promise.allSettled([
-          axios.get(`${API_URL}/writings`),
-          axios.get(`${API_URL}/projects`),
-          axios.get(`${API_URL}/timeline`),
-          axios.get(`${API_URL}/books`),
+          fetchWithCache("writings", `${API_URL}/writings`),
+          fetchWithCache("projects", `${API_URL}/projects`),
+          fetchWithCache("timeline", `${API_URL}/timeline`),
+          fetchWithCache("books", `${API_URL}/books`),
         ]);
 
-        if (wRes.status === "fulfilled") setWritings(wRes.value.data || []);
-        if (pRes.status === "fulfilled") setProjects(pRes.value.data || []);
-        if (tRes.status === "fulfilled") setTimeline(tRes.value.data || []);
-        if (bRes.status === "fulfilled") setBooks(bRes.value.data || []);
+        if (wRes.status === "fulfilled" && Array.isArray(wRes.value)) {
+          setWritings(wRes.value);
+        }
+        if (pRes.status === "fulfilled" && Array.isArray(pRes.value)) {
+          setProjects(pRes.value);
+        }
+        if (tRes.status === "fulfilled" && Array.isArray(tRes.value)) {
+          setTimeline(tRes.value);
+        }
+        if (bRes.status === "fulfilled" && Array.isArray(bRes.value)) {
+          setBooks(bRes.value);
+        }
       } catch (err) {
         console.error("Failed to load homepage data:", err);
       } finally {
@@ -62,11 +77,6 @@ export default function Home() {
       {/* 1. HERO SECTION */}
       <section className="pt-4 sm:pt-8">
         <div className="flex flex-col sm:flex-row items-center sm:items-center gap-8 sm:gap-12">
-          {/* Left Interactive Mascot / Sprout */}
-          {/* <div className="w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center shrink-0">
-            <InteractiveSprout />
-          </div> */}
-
           {/* Left Interactive 3D Robot */}
           <div className="flex items-center justify-center shrink-0">
             <InteractiveRobot />
@@ -157,14 +167,14 @@ export default function Home() {
         <h2 className="text-2xl italic font-normal text-sepia">
           Selected writing{" "}
           <span className="not-italic text-xs font-sans text-muted/70">
-            ({writings.length})
+            ({loading && writings.length === 0 ? "…" : writings.length})
           </span>
         </h2>
         <p className="text-xs italic text-muted mt-1 mb-8">
           Random thoughts and blogs — written by me.
         </p>
 
-        {loading ? (
+        {loading && writings.length === 0 ? (
           <p className="text-xs italic text-muted">Loading writings...</p>
         ) : (
           <div className="space-y-7">
@@ -204,59 +214,63 @@ export default function Home() {
         <h2 className="text-2xl italic font-normal text-sepia">
           Projects{" "}
           <span className="not-italic text-xs font-sans text-muted/70">
-            ({projects.length})
+            ({loading && projects.length === 0 ? "…" : projects.length})
           </span>
         </h2>
         <p className="text-xs italic text-muted mt-1 mb-8">
           Logs of experiments and builds.
         </p>
 
-        <div className="space-y-9">
-          {projects.slice(0, 3).map((project) => {
-            const previewImg = extractFirstImage(project.content);
-            return (
-              <Link
-                key={project.slug}
-                to={`/projects/${project.slug}`}
-                className="group flex flex-col sm:flex-row gap-5 items-start"
-              >
-                {/* Thumbnail */}
-                <div className="w-full sm:w-44 aspect-[16/10] rounded-[3px] border border-stone-200/80 bg-white overflow-hidden shrink-0 shadow-sm">
-                  {previewImg ? (
-                    <img
-                      src={previewImg}
-                      alt={project.title}
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs italic text-muted bg-stone-50">
-                      {project.title}
-                    </div>
-                  )}
-                </div>
-
-                {/* Details */}
-                <div className="flex-1">
-                  <span className="text-[11px] italic text-sepia/80 block mb-0.5">
-                    {formatMonthYear(project.createdAt)}
-                  </span>
-                  <h3 className="text-xl font-normal text-ink group-hover:text-sepia transition-colors">
-                    {project.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-ink/75 mt-1 leading-relaxed">
-                    {project.description}
-                  </p>
-                  {Array.isArray(project.techStack) &&
-                    project.techStack.length > 0 && (
-                      <p className="text-[11px] italic text-muted/80 mt-2">
-                        {project.techStack.join(" · ")}
-                      </p>
+        {loading && projects.length === 0 ? (
+          <p className="text-xs italic text-muted">Loading projects...</p>
+        ) : (
+          <div className="space-y-9">
+            {projects.slice(0, 3).map((project) => {
+              const previewImg = extractFirstImage(project.content);
+              return (
+                <Link
+                  key={project.slug}
+                  to={`/projects/${project.slug}`}
+                  className="group flex flex-col sm:flex-row gap-5 items-start"
+                >
+                  {/* Thumbnail */}
+                  <div className="w-full sm:w-44 aspect-[16/10] rounded-[3px] border border-stone-200/80 bg-white overflow-hidden shrink-0 shadow-sm">
+                    {previewImg ? (
+                      <img
+                        src={previewImg}
+                        alt={project.title}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs italic text-muted bg-stone-50">
+                        {project.title}
+                      </div>
                     )}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+                  </div>
+
+                  {/* Details */}
+                  <div className="flex-1">
+                    <span className="text-[11px] italic text-sepia/80 block mb-0.5">
+                      {formatMonthYear(project.createdAt)}
+                    </span>
+                    <h3 className="text-xl font-normal text-ink group-hover:text-sepia transition-colors">
+                      {project.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink/75 mt-1 leading-relaxed">
+                      {project.description}
+                    </p>
+                    {Array.isArray(project.techStack) &&
+                      project.techStack.length > 0 && (
+                        <p className="text-[11px] italic text-muted/80 mt-2">
+                          {project.techStack.join(" · ")}
+                        </p>
+                      )}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-8">
           <Link
@@ -276,58 +290,62 @@ export default function Home() {
           Big and small updates from my life.
         </p>
 
-        <div className="space-y-0">
-          {timeline.slice(0, 4).map((event, idx, arr) => {
-            const isFirst = idx === 0;
-            const isLast = idx === arr.length - 1;
-            return (
-              <div key={event._id} className="flex items-stretch gap-5">
-                {/* Date column */}
-                <div className="w-16 shrink-0 text-xs italic text-sepia/80 pt-0.5">
-                  {formatMonthYear(event.date)}
-                </div>
+        {loading && timeline.length === 0 ? (
+          <p className="text-xs italic text-muted">Loading updates...</p>
+        ) : (
+          <div className="space-y-0">
+            {timeline.slice(0, 4).map((event, idx, arr) => {
+              const isFirst = idx === 0;
+              const isLast = idx === arr.length - 1;
+              return (
+                <div key={event._id} className="flex items-stretch gap-5">
+                  {/* Date column */}
+                  <div className="w-16 shrink-0 text-xs italic text-sepia/80 pt-0.5">
+                    {formatMonthYear(event.date)}
+                  </div>
 
-                {/* Vertical line + Node */}
-                <div className="relative flex flex-col items-center">
-                  <span
-                    className={`w-2 h-2 rounded-full mt-1.5 z-10 ${
-                      isFirst
-                        ? "bg-sepia"
-                        : "bg-[#fbfaf8] border border-sepia/70"
-                    }`}
-                  />
-                  {!isLast && (
-                    <span className="w-[1px] flex-1 bg-stone-300/80 my-0.5" />
-                  )}
-                </div>
-
-                {/* Event text */}
-                <div className="pb-6 flex-1">
-                  <div className="text-sm sm:text-[15px] text-ink">
-                    {event.link ? (
-                      <a
-                        href={event.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:text-sepia transition-colors"
-                      >
-                        {event.title}{" "}
-                        <span className="text-sepia/70 text-xs">↗</span>
-                      </a>
-                    ) : (
-                      event.title
+                  {/* Vertical line + Node */}
+                  <div className="relative flex flex-col items-center">
+                    <span
+                      className={`w-2 h-2 rounded-full mt-1.5 z-10 ${
+                        isFirst
+                          ? "bg-sepia"
+                          : "bg-[#fbfaf8] border border-sepia/70"
+                      }`}
+                    />
+                    {!isLast && (
+                      <span className="w-[1px] flex-1 bg-stone-300/80 my-0.5" />
                     )}
                   </div>
-                  {event.description && (
-                    <p className="text-xs text-muted mt-0.5">
-                      {event.description}
-                    </p>
-                  )}
+
+                  {/* Event text */}
+                  <div className="pb-6 flex-1">
+                    <div className="text-sm sm:text-[15px] text-ink">
+                      {event.link ? (
+                        <a
+                          href={event.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:text-sepia transition-colors"
+                        >
+                          {event.title}{" "}
+                          <span className="text-sepia/70 text-xs">↗</span>
+                        </a>
+                      ) : (
+                        event.title
+                      )}
+                    </div>
+                    {event.description && (
+                      <p className="text-xs text-muted mt-0.5">
+                        {event.description}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="mt-3">
           <Link

@@ -2,11 +2,41 @@ import { useEffect, useRef } from "react";
 
 const LAYER_CONFIG = [
   // Far layer: tiny, soft, slow
-  { countRatio: 0.45, minR: 1.0, maxR: 2.0, minSpeed: 14, maxSpeed: 26, minAlpha: 0.22, maxAlpha: 0.4, swayAmp: [6, 14], swayFreq: [0.35, 0.7] },
+  {
+    countRatio: 0.45,
+    minR: 1.0,
+    maxR: 2.0,
+    minSpeed: 14,
+    maxSpeed: 26,
+    minAlpha: 0.22,
+    maxAlpha: 0.4,
+    swayAmp: [6, 14],
+    swayFreq: [0.35, 0.7],
+  },
   // Mid layer: soft-edged flakes & occasional crystal
-  { countRatio: 0.37, minR: 1.8, maxR: 3.1, minSpeed: 24, maxSpeed: 42, minAlpha: 0.3, maxAlpha: 0.52, swayAmp: [12, 24], swayFreq: [0.45, 0.9] },
+  {
+    countRatio: 0.37,
+    minR: 1.8,
+    maxR: 3.1,
+    minSpeed: 24,
+    maxSpeed: 42,
+    minAlpha: 0.3,
+    maxAlpha: 0.52,
+    swayAmp: [12, 24],
+    swayFreq: [0.45, 0.9],
+  },
   // Near layer: slightly larger bokeh puffs
-  { countRatio: 0.18, minR: 2.8, maxR: 4.6, minSpeed: 36, maxSpeed: 58, minAlpha: 0.26, maxAlpha: 0.45, swayAmp: [18, 34], swayFreq: [0.5, 0.95] },
+  {
+    countRatio: 0.18,
+    minR: 2.8,
+    maxR: 4.6,
+    minSpeed: 36,
+    maxSpeed: 58,
+    minAlpha: 0.26,
+    maxAlpha: 0.45,
+    swayAmp: [18, 34],
+    swayFreq: [0.5, 0.95],
+  },
 ];
 
 // Soft slate & warm-mist tones designed to read gently on #fbfaf8 cream paper
@@ -29,7 +59,9 @@ function createFlake(width, height, layerIdx, randomY = true) {
   return {
     x: Math.random() * width,
     y: randomY ? Math.random() * height : -rand(10, 40),
-    r: isCrystal ? rand(cfg.minR + 1.1, cfg.maxR + 1.8) : rand(cfg.minR, cfg.maxR),
+    r: isCrystal
+      ? rand(cfg.minR + 1.1, cfg.maxR + 1.8)
+      : rand(cfg.minR, cfg.maxR),
     speed: rand(cfg.minSpeed, cfg.maxSpeed),
     alpha: rand(cfg.minAlpha, cfg.maxAlpha),
     baseXDrift: rand(-6, 6),
@@ -41,6 +73,8 @@ function createFlake(width, height, layerIdx, randomY = true) {
     vxOffset: 0,
     color,
     isCrystal,
+    twinklePhase: Math.random() * Math.PI * 2,
+    twinkleSpeed: rand(1.4, 2.8),
     layerIdx,
   };
 }
@@ -174,7 +208,8 @@ export default function SnowEffect({ enabled = true }) {
       pointer.vx *= Math.pow(0.08, dt);
 
       // Slow breathing ambient breeze
-      const ambientWind = Math.sin(elapsed * 0.16) * 10 + Math.cos(elapsed * 0.07) * 5;
+      const ambientWind =
+        Math.sin(elapsed * 0.16) * 10 + Math.cos(elapsed * 0.07) * 5;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -196,8 +231,12 @@ export default function SnowEffect({ enabled = true }) {
         f.vxOffset *= Math.pow(0.18, dt);
 
         // Sinusoidal sway + ambient breeze
-        const sway = Math.sin(elapsed * f.swayFreq + f.phase) * f.swayAmp * dt * 0.9;
-        f.x += (f.baseXDrift + ambientWind * depthFactor) * dt + sway + f.vxOffset * dt;
+        const sway =
+          Math.sin(elapsed * f.swayFreq + f.phase) * f.swayAmp * dt * 0.9;
+        f.x +=
+          (f.baseXDrift + ambientWind * depthFactor) * dt +
+          sway +
+          f.vxOffset * dt;
 
         if (f.isCrystal) {
           f.rotation += f.rotSpeed * dt;
@@ -219,7 +258,12 @@ export default function SnowEffect({ enabled = true }) {
           alpha *= Math.max(0, (height - f.y) / 60);
         }
 
+        // Subtle crystalline twinkle on mid/near crystals
         if (f.isCrystal) {
+          const twinkle =
+            0.8 + 0.2 * Math.sin(elapsed * f.twinkleSpeed + f.twinklePhase);
+          alpha *= twinkle;
+
           ctx.save();
           ctx.translate(f.x, f.y);
           ctx.rotate(f.rotation);
@@ -227,10 +271,26 @@ export default function SnowEffect({ enabled = true }) {
           ctx.restore();
         } else {
           // Soft radial-gradient snow puff for smooth, non-harsh edges
-          const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.35);
-          grad.addColorStop(0, `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, ${alpha})`);
-          grad.addColorStop(0.55, `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, ${alpha * 0.55})`);
-          grad.addColorStop(1, `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, 0)`);
+          const grad = ctx.createRadialGradient(
+            f.x,
+            f.y,
+            0,
+            f.x,
+            f.y,
+            f.r * 1.35,
+          );
+          grad.addColorStop(
+            0,
+            `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, ${alpha})`,
+          );
+          grad.addColorStop(
+            0.55,
+            `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, ${alpha * 0.55})`,
+          );
+          grad.addColorStop(
+            1,
+            `rgba(${f.color[0]}, ${f.color[1]}, ${f.color[2]}, 0)`,
+          );
 
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -244,7 +304,9 @@ export default function SnowEffect({ enabled = true }) {
 
     resize();
     window.addEventListener("resize", resize);
-    window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    window.addEventListener("pointermove", handlePointerMove, {
+      passive: true,
+    });
     document.addEventListener("pointerleave", handlePointerLeave);
     document.addEventListener("visibilitychange", handleVisibility);
 
@@ -263,11 +325,24 @@ export default function SnowEffect({ enabled = true }) {
   }, [enabled]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-40 transition-opacity duration-700 ease-out"
-      style={{ opacity: enabled ? 1 : 0 }}
-    />
+    <>
+      {/* Subtle frosted winter top vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-28 z-30 transition-opacity duration-700 ease-out"
+        style={{
+          opacity: enabled ? 1 : 0,
+          background:
+            "linear-gradient(180deg, rgba(226, 232, 240, 0.28) 0%, rgba(251, 250, 248, 0) 100%)",
+        }}
+      />
+
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none z-40 transition-opacity duration-700 ease-out"
+        style={{ opacity: enabled ? 1 : 0 }}
+      />
+    </>
   );
 }
