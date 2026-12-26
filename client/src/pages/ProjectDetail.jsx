@@ -91,8 +91,13 @@ export default function ProjectDetail() {
     : [];
 
   // Support both liveUrl/demoUrl and githubUrl/repoUrl field names from your schema
-  const liveLink = project.liveUrl || project.demoUrl || project.link;
-  const repoLink = project.githubUrl || project.repoUrl || project.github;
+  const liveLink =
+    project.liveLink || project.liveUrl || project.demoUrl || project.link;
+  const repoLink =
+    project.githubLink ||
+    project.githubUrl ||
+    project.repoUrl ||
+    project.github;
 
   return (
     <article className="pb-12">
