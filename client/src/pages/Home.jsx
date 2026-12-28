@@ -91,10 +91,8 @@ export default function Home() {
               title="While I live, I conquer"
               className="text-xs sm:text-sm italic text-sepia/90 mt-1.5 mb-4 tracking-wide"
             >
-              Dum vivo, vinco.{" "}
-              <span className="not-italic text-[11px] text-muted/75">
-                — while I live, I conquer
-              </span>
+              Dum vivo, vinco{" "}
+              <span className="not-italic text-[11px] text-muted/75"></span>
             </p>
             <div className="space-y-1.5 text-sm sm:text-[15px] leading-relaxed text-ink/90">
               <p>I like robots and AI.</p>
