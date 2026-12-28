@@ -123,6 +123,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
   const [statusLabel, setStatusLabel] = useState("Tango");
   const [kashakMode, setKashakMode] = useState(false);
   const [welcomeNote, setWelcomeNote] = useState("hi Kashak");
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -137,8 +138,16 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     camera.position.set(0, 0.55, 6.6);
     camera.lookAt(0, -0.1, 0);
 
-    // High-DPI Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    // High-DPI Renderer with safe WebGL fallback
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch (err) {
+      console.warn("WebGL unavailable, hiding 3D Tango:", err);
+      setWebglUnavailable(true);
+      return;
+    }
+
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1217,6 +1226,14 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       renderer.dispose();
     };
   }, []);
+
+  if (webglUnavailable) {
+    return (
+      <div className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center rounded-full border border-stone-200/80 bg-[#fbfaf8] text-xs italic font-serif text-[#8c6d46] text-center px-4">
+        Tango is resting (WebGL disabled)
+      </div>
+    );
+  }
 
   const showPill = hovered || statusLabel !== "Tango" || kashakMode;
 
