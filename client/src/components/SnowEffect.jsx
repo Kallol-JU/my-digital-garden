@@ -47,13 +47,30 @@ const FLAKE_COLORS = [
   [181, 178, 170], // warm parchment-mist
 ];
 
-const DRIFT_SEGMENTS = 64;
-const MAX_DRIFT_HEIGHT = 20;
-const MIN_BALL_R = 9;
-const MAX_BALL_R = 20;
+// Ledge placement: px below the top of the text box. Raise to move the snow down.
+const LEDGE_OFFSET_Y = 8;
+const HERO_TEXT = "Kallol";
+
+const DRIFT_SEGMENTS = 32;
+const MAX_DRIFT_HEIGHT = 14;
+const DRIFT_TAPER = 0.14; // fraction of the width that tapers at each end
+const MIN_BALL_R = 5;
+const MAX_BALL_R = 11;
+const STACK_DISTANCE = 24; // drop this close to a snowball to stack on it
 
 function rand(min, max) {
   return min + Math.random() * (max - min);
+}
+
+// 0 at both ends of the ledge, rounding up to 1 toward the middle
+function edgeTaper(i) {
+  const t = i / DRIFT_SEGMENTS;
+  return Math.sqrt(Math.max(0, Math.min(1, Math.min(t, 1 - t) / DRIFT_TAPER)));
+}
+
+function clampDrift(i, h) {
+  const taper = edgeTaper(i);
+  return Math.max(1.5 * taper, Math.min(MAX_DRIFT_HEIGHT * taper, h));
 }
 
 function createFlake(width, height, layerIdx, randomY = true) {
@@ -127,23 +144,24 @@ export default function SnowEffect({ enabled = true }) {
     // Gentle cursor breeze state
     const pointer = { x: -9999, y: -9999, vx: 0, lastX: null };
 
-    // Anchor Y for the snow ledge: right on top of the big "Kallol" <h1> heading
+    // Snow ledge: sits on the rendered "Kallol" text, not the full-width <h1> box
+    const textRange = document.createRange();
     const getLedgeBounds = () => {
-      const heroTitle = document.querySelector("h1");
+      const heroTitle = Array.from(document.querySelectorAll("h1")).find(
+        (el) => el.textContent.trim() === HERO_TEXT,
+      );
       if (heroTitle) {
-        const rect = heroTitle.getBoundingClientRect();
-        // Use a small range slightly wider than the word "Kallol" so there's room to roll snowballs
-        return {
-          y: rect.top + 8,
-          left: Math.max(0, rect.left - 12),
-          right: Math.min(width, rect.right + 12),
-        };
+        textRange.selectNodeContents(heroTitle);
+        const rect = textRange.getBoundingClientRect();
+        if (rect.width > 0) {
+          return {
+            y: rect.top + LEDGE_OFFSET_Y,
+            left: rect.left,
+            right: rect.right,
+          };
+        }
       }
-      return {
-        y: -100, // Hide ledge on pages without an h1
-        left: 0,
-        right: 0,
-      };
+      return { y: -100, left: 0, right: 0 }; // No hero text: hide the ledge
     };
 
     // --- Interactive Snow Buildup & Snowman State ---
@@ -155,14 +173,11 @@ export default function SnowEffect({ enabled = true }) {
     const initDrift = () => {
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
         const t = i / DRIFT_SEGMENTS;
-        // Taper nicely at the edges of the header line with soft little mounds in the middle
+        // Soft little mounds in the middle, tapering at both ends
         const edgeFade = Math.sin(t * Math.PI);
         const wave =
           Math.sin(t * Math.PI * 3.5) * 2.4 + Math.cos(t * Math.PI * 7) * 1.4;
-        drift[i] = Math.max(
-          2,
-          Math.min(MAX_DRIFT_HEIGHT, (7 + wave) * edgeFade + 1.5),
-        );
+        drift[i] = clampDrift(i, (5 + wave * 0.6) * edgeFade + 2);
       }
     };
 
@@ -184,10 +199,7 @@ export default function SnowEffect({ enabled = true }) {
         const idx = center + i;
         if (idx < 0 || idx > DRIFT_SEGMENTS) continue;
         const falloff = 1 - Math.abs(i) / (spread + 1);
-        drift[idx] = Math.max(
-          1.5,
-          Math.min(MAX_DRIFT_HEIGHT, drift[idx] + amount * falloff),
-        );
+        drift[idx] = clampDrift(idx, drift[idx] + amount * falloff);
       }
     };
 
@@ -237,7 +249,7 @@ export default function SnowEffect({ enabled = true }) {
         for (let j = 0; j < sm.balls.length; j++) {
           const b = sm.balls[j];
           const cy = cursorY - b.r * 0.85;
-          if (Math.hypot(x - sx, y - cy) <= b.r + 10) return i;
+          if (Math.hypot(x - sx, y - cy) <= b.r + 6) return i;
           cursorY -= b.r * 1.65;
         }
       }
@@ -299,7 +311,8 @@ export default function SnowEffect({ enabled = true }) {
       const y = e.clientY;
       const bounds = getLedgeBounds();
 
-      // Only handle snow if visible near top
+      // Only handle snow if the ledge exists and is on screen
+      if (bounds.right <= bounds.left) return;
       if (bounds.y < -20 || bounds.y > height) return;
 
       // 1. Check if clicking/grabbing an existing snowman
@@ -360,7 +373,7 @@ export default function SnowEffect({ enabled = true }) {
 
       const bounds = getLedgeBounds();
       const nearLedge = Math.abs(e.clientY - bounds.y) < 42;
-      const growthRate = nearLedge ? 0.08 : 0.03;
+      const growthRate = nearLedge ? 0.05 : 0.02;
       dragging.r = Math.min(MAX_BALL_R, dragging.r + dist * growthRate);
 
       if (nearLedge) {
@@ -381,15 +394,17 @@ export default function SnowEffect({ enabled = true }) {
       if (moved < 8) return;
 
       const bounds = getLedgeBounds();
-      const span = Math.max(1, bounds.right - bounds.left);
+      if (bounds.right <= bounds.left) return;
+      const span = bounds.right - bounds.left;
+      const inset = Math.min(r, span / 2); // keep the ball over the word
       const clampedX = Math.max(
-        bounds.left + 20,
-        Math.min(bounds.right - 20, x),
+        bounds.left + inset,
+        Math.min(bounds.right - inset, x),
       );
       const t = (clampedX - bounds.left) / span;
 
       let targetIdx = -1;
-      let bestDist = 42;
+      let bestDist = STACK_DISTANCE;
       for (let i = 0; i < snowmen.length; i++) {
         const sx = getSnowmanX(snowmen[i], bounds);
         const d = Math.abs(sx - clampedX);
@@ -477,7 +492,7 @@ export default function SnowEffect({ enabled = true }) {
 
         // Tiny twig arms
         ctx.strokeStyle = "rgba(140, 109, 70, 0.72)";
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.1;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(sx - body.r * 0.85, body.y);
@@ -494,14 +509,14 @@ export default function SnowEffect({ enabled = true }) {
         ctx.arc(
           sx - eyeOffset,
           eyeY,
-          Math.max(1.3, head.r * 0.11),
+          Math.max(1, head.r * 0.13),
           0,
           Math.PI * 2,
         );
         ctx.arc(
           sx + eyeOffset,
           eyeY,
-          Math.max(1.3, head.r * 0.11),
+          Math.max(1, head.r * 0.13),
           0,
           Math.PI * 2,
         );
@@ -521,7 +536,7 @@ export default function SnowEffect({ enabled = true }) {
     const drawDrift = (bounds) => {
       const span = Math.max(1, bounds.right - bounds.left);
       ctx.beginPath();
-      ctx.moveTo(bounds.left, bounds.y + 2);
+      ctx.moveTo(bounds.left, bounds.y + 1);
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
         const x = bounds.left + (i / DRIFT_SEGMENTS) * span;
         const y = bounds.y - drift[i];
@@ -536,14 +551,14 @@ export default function SnowEffect({ enabled = true }) {
         }
       }
       ctx.lineTo(bounds.right, bounds.y - drift[DRIFT_SEGMENTS]);
-      ctx.lineTo(bounds.right, bounds.y + 2);
+      ctx.lineTo(bounds.right, bounds.y + 1);
       ctx.closePath();
 
       const grad = ctx.createLinearGradient(
         0,
         bounds.y - MAX_DRIFT_HEIGHT,
         0,
-        bounds.y + 2,
+        bounds.y + 1,
       );
       grad.addColorStop(0, "rgba(241, 245, 249, 0.92)");
       grad.addColorStop(0.55, "rgba(226, 232, 240, 0.88)");
