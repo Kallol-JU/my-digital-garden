@@ -51,7 +51,7 @@ const FLAKE_COLORS = [
 const LEDGE_NUDGE_Y = 2;
 const HERO_TEXT = "Kallol";
 
-// Robot head ledge, as fractions of the robot element's box (0 = left/top, 1 = right/bottom)
+// Robot head: no snow of its own, only snowmen carried over from the title. as fractions of the robot element's box (0 = left/top, 1 = right/bottom)
 const HEAD_LEFT = 0.42;
 const HEAD_RIGHT = 0.92;
 const HEAD_TOP = 0.07;
@@ -226,6 +226,7 @@ export default function SnowEffect({ enabled = true }) {
     // Each ledge keeps its own drift and snowmen: [{ t (0..1 along ledge), balls: [{ r }] }]
     const ledges = [getLedgeBounds, getHeadBounds].map((getBounds) => ({
       getBounds,
+      bare: getBounds === getHeadBounds, // bare: never holds loose snow
       drift: new Float32Array(DRIFT_SEGMENTS + 1),
       snowmen: [],
     }));
@@ -235,7 +236,8 @@ export default function SnowEffect({ enabled = true }) {
     let dragging = null;
 
     const initDrift = () => {
-      ledges.forEach(({ drift }) => {
+      ledges.forEach(({ drift, bare }) => {
+      if (bare) return;
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
         const t = i / DRIFT_SEGMENTS;
         // Soft little mounds in the middle, tapering at both ends
@@ -300,7 +302,7 @@ export default function SnowEffect({ enabled = true }) {
         spawnBurst(sx, cursorY - b.r * 0.85, 12);
         cursorY -= b.r * 1.65;
       });
-      addDriftAt(ledge.drift, sx, 5, 4, bounds);
+      if (!ledge.bare) addDriftAt(ledge.drift, sx, 5, 4, bounds);
       ledge.snowmen.splice(idx, 1);
     };
 
@@ -398,7 +400,7 @@ export default function SnowEffect({ enabled = true }) {
       } else {
         // 2. Scooping snow from a ledge
         const near = nearestLedge(x, y);
-        if (!near) return;
+        if (!near || near.ledge.bare) return; // nothing to scoop on the head
         const { ledge, bounds } = near;
         const driftH = getDriftHeightAt(ledge.drift, x, bounds);
         const inZone =
@@ -446,7 +448,7 @@ export default function SnowEffect({ enabled = true }) {
       const growthRate = nearLedge ? 0.05 : 0.02;
       dragging.r = Math.min(MAX_BALL_R, dragging.r + dist * growthRate);
 
-      if (nearLedge) {
+      if (nearLedge && !near.ledge.bare) {
         addDriftAt(
           near.ledge.drift,
           e.clientX,
@@ -469,7 +471,12 @@ export default function SnowEffect({ enabled = true }) {
 
       if (moved < 8) return;
 
-      const near = nearestLedge(x, y);
+      let near = nearestLedge(x, y);
+      // The head only takes a ball dropped close to it; otherwise it goes to the title
+      if (near?.ledge.bare && near.dist > 60) {
+        const bounds = ledges[0].getBounds();
+        near = hasLedge(bounds) ? { ledge: ledges[0], bounds } : null;
+      }
       if (!near) return;
       const { ledge, bounds } = near;
       const { snowmen } = ledge;
@@ -699,8 +706,9 @@ export default function SnowEffect({ enabled = true }) {
         }
 
         // Accumulate a tiny bit of snow when a flake passes a ledge
-        for (const { drift, bounds } of frame) {
+        for (const { drift, bounds, bare } of frame) {
           if (
+            !bare &&
             bounds.y > 0 &&
             prevY <= bounds.y &&
             f.y > bounds.y &&
@@ -765,9 +773,9 @@ export default function SnowEffect({ enabled = true }) {
       }
 
       // 2. Draw snow buildup & snowmen on each ledge
-      for (const { bounds, drift, snowmen } of frame) {
+      for (const { bounds, drift, snowmen, bare } of frame) {
         if (!hasLedge(bounds)) continue;
-        drawDrift(bounds, drift);
+        if (!bare) drawDrift(bounds, drift);
         for (const sm of snowmen) drawSnowman(sm, bounds, drift);
         if (SHOW_LEDGE_GUIDES) {
           ctx.fillStyle = "red";
