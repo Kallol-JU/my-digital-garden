@@ -47,8 +47,8 @@ const FLAKE_COLORS = [
   [181, 178, 170], // warm parchment-mist
 ];
 
-// Ledge placement: px below the top of the text box. Raise to move the snow down.
-const LEDGE_OFFSET_Y = 8;
+// Fine-tune: 0 = top of the tallest letter. Raise to move the snow down.
+const LEDGE_NUDGE_Y = 2;
 const HERO_TEXT = "Kallol";
 
 const DRIFT_SEGMENTS = 32;
@@ -146,16 +146,38 @@ export default function SnowEffect({ enabled = true }) {
 
     // Snow ledge: sits on the rendered "Kallol" text, not the full-width <h1> box
     const textRange = document.createRange();
+    const measureCtx = document.createElement("canvas").getContext("2d");
+    let lockedTitle = null; // the hero <h1> we made unselectable
+
+    const setSelectable = (el, value) => {
+      el.style.userSelect = value;
+      el.style.webkitUserSelect = value;
+    };
+
+    // Gap between the top of the text box and the top of the drawn letters
+    const getInkOffset = (el) => {
+      const style = window.getComputedStyle(el);
+      measureCtx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const m = measureCtx.measureText(HERO_TEXT);
+      const offset = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
+      return Number.isFinite(offset) ? offset : 0;
+    };
+
     const getLedgeBounds = () => {
       const heroTitle = Array.from(document.querySelectorAll("h1")).find(
         (el) => el.textContent.trim() === HERO_TEXT,
       );
       if (heroTitle) {
+        if (heroTitle !== lockedTitle) {
+          if (lockedTitle) setSelectable(lockedTitle, "");
+          lockedTitle = heroTitle;
+          setSelectable(heroTitle, "none");
+        }
         textRange.selectNodeContents(heroTitle);
         const rect = textRange.getBoundingClientRect();
         if (rect.width > 0) {
           return {
-            y: rect.top + LEDGE_OFFSET_Y,
+            y: rect.top + getInkOffset(heroTitle) + LEDGE_NUDGE_Y,
             left: rect.left,
             right: rect.right,
           };
@@ -327,6 +349,7 @@ export default function SnowEffect({ enabled = true }) {
           moved: 0,
           hitSnowmanIdx: smIdx,
         };
+        window.getSelection()?.removeAllRanges();
         return;
       }
 
@@ -344,7 +367,13 @@ export default function SnowEffect({ enabled = true }) {
           moved: 0,
           hitSnowmanIdx: -1,
         };
+        window.getSelection()?.removeAllRanges();
       }
+    };
+
+    // While playing with snow, don't let the drag highlight any page text
+    const handleSelectStart = (e) => {
+      if (dragging) e.preventDefault();
     };
 
     const handlePointerMove = (e) => {
@@ -724,6 +753,7 @@ export default function SnowEffect({ enabled = true }) {
       passive: true,
     });
     window.addEventListener("pointerup", handlePointerUp);
+    document.addEventListener("selectstart", handleSelectStart);
     document.addEventListener("pointerleave", handlePointerLeave);
     document.addEventListener("visibilitychange", handleVisibility);
 
@@ -737,6 +767,8 @@ export default function SnowEffect({ enabled = true }) {
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      document.removeEventListener("selectstart", handleSelectStart);
+      if (lockedTitle) setSelectable(lockedTitle, "");
       document.removeEventListener("pointerleave", handlePointerLeave);
       document.removeEventListener("visibilitychange", handleVisibility);
       ctx.clearRect(0, 0, width, height);
