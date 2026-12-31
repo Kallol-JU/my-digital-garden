@@ -127,22 +127,22 @@ export default function SnowEffect({ enabled = true }) {
     // Gentle cursor breeze state
     const pointer = { x: -9999, y: -9999, vx: 0, lastX: null };
 
-    // Anchor Y for the snow ledge: bottom edge of the top <header> ("Kallol ... index")
+    // Anchor Y for the snow ledge: right on top of the big "Kallol" <h1> heading
     const getLedgeBounds = () => {
-      const header = document.querySelector("header");
-      if (header) {
-        const rect = header.getBoundingClientRect();
+      const heroTitle = document.querySelector("h1");
+      if (heroTitle) {
+        const rect = heroTitle.getBoundingClientRect();
+        // Use a small range slightly wider than the word "Kallol" so there's room to roll snowballs
         return {
-          y: rect.bottom,
-          left: Math.max(0, rect.left),
-          right: Math.min(width, rect.right),
+          y: rect.top + 8,
+          left: Math.max(0, rect.left - 12),
+          right: Math.min(width, rect.right + 12),
         };
       }
-      const centerW = Math.min(width, 672);
       return {
-        y: 64,
-        left: (width - centerW) * 0.5,
-        right: (width + centerW) * 0.5,
+        y: -100, // Hide ledge on pages without an h1
+        left: 0,
+        right: 0,
       };
     };
 
