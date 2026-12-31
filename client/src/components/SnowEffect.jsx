@@ -51,6 +51,12 @@ const FLAKE_COLORS = [
 const LEDGE_NUDGE_Y = 2;
 const HERO_TEXT = "Kallol";
 
+// Robot head ledge, as fractions of the robot element's box (0 = left/top, 1 = right/bottom)
+const HEAD_LEFT = 0.42;
+const HEAD_RIGHT = 0.92;
+const HEAD_TOP = 0.07;
+const SHOW_LEDGE_GUIDES = false; // true: draws red lines to help tune the values above
+
 const DRIFT_SEGMENTS = 32;
 const MAX_DRIFT_HEIGHT = 14;
 const DRIFT_TAPER = 0.14; // fraction of the width that tapers at each end
@@ -186,13 +192,50 @@ export default function SnowEffect({ enabled = true }) {
       return { y: -100, left: 0, right: 0 }; // No hero text: hide the ledge
     };
 
+    // Robot: an element marked data-snow-robot, else the big graphic beside the title
+    const findRobot = () => {
+      const marked = document.querySelector("[data-snow-robot]");
+      if (marked) return marked;
+      if (!lockedTitle?.isConnected) return null;
+      const title = lockedTitle.getBoundingClientRect();
+      const midY = title.top + title.height / 2;
+      return Array.from(
+        document.querySelectorAll("canvas, img, video, model-viewer, spline-viewer"),
+      ).find((el) => {
+        if (el === canvas) return false;
+        const r = el.getBoundingClientRect();
+        const size = r.width >= 120 && r.height >= 120 && r.width < width * 0.7;
+        const beside = r.top < midY + 200 && r.bottom > midY - 200;
+        return size && beside;
+      });
+    };
+
+    const getHeadBounds = () => {
+      const rect = lockedTitle?.isConnected || document.querySelector("[data-snow-robot]")
+        ? findRobot()?.getBoundingClientRect()
+        : null;
+      if (!rect || rect.width === 0) return { y: -100, left: 0, right: 0 };
+      return {
+        y: rect.top + rect.height * HEAD_TOP,
+        left: rect.left + rect.width * HEAD_LEFT,
+        right: rect.left + rect.width * HEAD_RIGHT,
+      };
+    };
+
     // --- Interactive Snow Buildup & Snowman State ---
-    let drift = new Float32Array(DRIFT_SEGMENTS + 1);
-    let snowmen = []; // [{ t (0..1 along ledge), balls: [{ r }] }]
+    // Each ledge keeps its own drift and snowmen: [{ t (0..1 along ledge), balls: [{ r }] }]
+    const ledges = [getLedgeBounds, getHeadBounds].map((getBounds) => ({
+      getBounds,
+      drift: new Float32Array(DRIFT_SEGMENTS + 1),
+      snowmen: [],
+    }));
+    const hasLedge = (b) =>
+      b.right > b.left && b.y > -40 && b.y < height + 40;
     let puffs = [];
     let dragging = null;
 
     const initDrift = () => {
+      ledges.forEach(({ drift }) => {
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
         const t = i / DRIFT_SEGMENTS;
         // Soft little mounds in the middle, tapering at both ends
@@ -201,9 +244,10 @@ export default function SnowEffect({ enabled = true }) {
           Math.sin(t * Math.PI * 3.5) * 2.4 + Math.cos(t * Math.PI * 7) * 1.4;
         drift[i] = clampDrift(i, (5 + wave * 0.6) * edgeFade + 2);
       }
+      });
     };
 
-    const getDriftHeightAt = (x, bounds) => {
+    const getDriftHeightAt = (drift, x, bounds) => {
       const span = Math.max(1, bounds.right - bounds.left);
       const t = Math.max(0, Math.min(1, (x - bounds.left) / span));
       const pos = t * DRIFT_SEGMENTS;
@@ -213,7 +257,7 @@ export default function SnowEffect({ enabled = true }) {
       return drift[idx] * (1 - frac) + drift[next] * frac;
     };
 
-    const addDriftAt = (x, amount, spread = 2, bounds = getLedgeBounds()) => {
+    const addDriftAt = (drift, x, amount, spread, bounds) => {
       const span = Math.max(1, bounds.right - bounds.left);
       if (x < bounds.left || x > bounds.right) return;
       const center = Math.round(((x - bounds.left) / span) * DRIFT_SEGMENTS);
@@ -246,36 +290,50 @@ export default function SnowEffect({ enabled = true }) {
       }
     };
 
-    const collapseSnowman = (idx) => {
-      const sm = snowmen[idx];
+    const collapseSnowman = (ledge, idx) => {
+      const sm = ledge.snowmen[idx];
       if (!sm) return;
-      const bounds = getLedgeBounds();
+      const bounds = ledge.getBounds();
       const sx = getSnowmanX(sm, bounds);
-      const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
-      let cursorY = baseY;
+      let cursorY = bounds.y - getDriftHeightAt(ledge.drift, sx, bounds) * 0.4;
       sm.balls.forEach((b) => {
         spawnBurst(sx, cursorY - b.r * 0.85, 12);
         cursorY -= b.r * 1.65;
       });
-      addDriftAt(sx, 5, 4, bounds);
-      snowmen.splice(idx, 1);
+      addDriftAt(ledge.drift, sx, 5, 4, bounds);
+      ledge.snowmen.splice(idx, 1);
     };
 
     const findSnowmanAt = (x, y) => {
-      const bounds = getLedgeBounds();
-      for (let i = snowmen.length - 1; i >= 0; i--) {
-        const sm = snowmen[i];
-        const sx = getSnowmanX(sm, bounds);
-        const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
-        let cursorY = baseY;
-        for (let j = 0; j < sm.balls.length; j++) {
-          const b = sm.balls[j];
-          const cy = cursorY - b.r * 0.85;
-          if (Math.hypot(x - sx, y - cy) <= b.r + 6) return i;
-          cursorY -= b.r * 1.65;
+      for (const ledge of ledges) {
+        const bounds = ledge.getBounds();
+        if (!hasLedge(bounds)) continue;
+        for (let i = ledge.snowmen.length - 1; i >= 0; i--) {
+          const sx = getSnowmanX(ledge.snowmen[i], bounds);
+          let cursorY =
+            bounds.y - getDriftHeightAt(ledge.drift, sx, bounds) * 0.4;
+          for (const b of ledge.snowmen[i].balls) {
+            if (Math.hypot(x - sx, y - (cursorY - b.r * 0.85)) <= b.r + 6) {
+              return { ledge, idx: i };
+            }
+            cursorY -= b.r * 1.65;
+          }
         }
       }
-      return -1;
+      return null;
+    };
+
+    // The visible ledge closest to a point, so a ball can be carried between them
+    const nearestLedge = (x, y) => {
+      let best = null;
+      for (const ledge of ledges) {
+        const bounds = ledge.getBounds();
+        if (!hasLedge(bounds)) continue;
+        const dx = Math.max(bounds.left - x, 0, x - bounds.right);
+        const dist = Math.hypot(dx, y - bounds.y);
+        if (!best || dist < best.dist) best = { ledge, bounds, dist };
+      }
+      return best;
     };
 
     const getFlakeCount = (w) => {
@@ -331,44 +389,27 @@ export default function SnowEffect({ enabled = true }) {
       if (e.button !== 0) return;
       const x = e.clientX;
       const y = e.clientY;
-      const bounds = getLedgeBounds();
+      const start = { x, y, r: MIN_BALL_R, lastX: x, lastY: y, moved: 0 };
 
-      // Only handle snow if the ledge exists and is on screen
-      if (bounds.right <= bounds.left) return;
-      if (bounds.y < -20 || bounds.y > height) return;
-
-      // 1. Check if clicking/grabbing an existing snowman
-      const smIdx = findSnowmanAt(x, y);
-      if (smIdx !== -1) {
-        dragging = {
-          x,
-          y,
-          r: MIN_BALL_R,
-          lastX: x,
-          lastY: y,
-          moved: 0,
-          hitSnowmanIdx: smIdx,
-        };
-        window.getSelection()?.removeAllRanges();
-        return;
+      // 1. Grabbing an existing snowman
+      const hit = findSnowmanAt(x, y);
+      if (hit) {
+        dragging = { ...start, hit };
+      } else {
+        // 2. Scooping snow from a ledge
+        const near = nearestLedge(x, y);
+        if (!near) return;
+        const { ledge, bounds } = near;
+        const driftH = getDriftHeightAt(ledge.drift, x, bounds);
+        const inZone =
+          x >= bounds.left &&
+          x <= bounds.right &&
+          y >= bounds.y - driftH - 12 &&
+          y <= bounds.y + 12;
+        if (!inZone) return;
+        dragging = { ...start, hit: null };
       }
-
-      // 2. Check if grabbing the snow ledge along the top header line
-      const inHorizontal = x >= bounds.left && x <= bounds.right;
-      const driftH = getDriftHeightAt(x, bounds);
-      const nearLedge = y >= bounds.y - driftH - 12 && y <= bounds.y + 12;
-      if (inHorizontal && nearLedge) {
-        dragging = {
-          x,
-          y,
-          r: MIN_BALL_R,
-          lastX: x,
-          lastY: y,
-          moved: 0,
-          hitSnowmanIdx: -1,
-        };
-        window.getSelection()?.removeAllRanges();
-      }
+      window.getSelection()?.removeAllRanges();
     };
 
     // While playing with snow, don't let the drag highlight any page text
@@ -396,36 +437,44 @@ export default function SnowEffect({ enabled = true }) {
       dragging.lastY = e.clientY;
       dragging.moved += dist;
 
-      if (dragging.hitSnowmanIdx !== -1 && dragging.moved > 10) {
-        dragging.hitSnowmanIdx = -1;
+      if (dragging.hit && dragging.moved > 10) {
+        dragging.hit = null;
       }
 
-      const bounds = getLedgeBounds();
-      const nearLedge = Math.abs(e.clientY - bounds.y) < 42;
+      const near = nearestLedge(e.clientX, e.clientY);
+      const nearLedge = near !== null && near.dist < 42;
       const growthRate = nearLedge ? 0.05 : 0.02;
       dragging.r = Math.min(MAX_BALL_R, dragging.r + dist * growthRate);
 
       if (nearLedge) {
-        addDriftAt(e.clientX, -Math.min(0.35, dist * 0.012), 1, bounds);
+        addDriftAt(
+          near.ledge.drift,
+          e.clientX,
+          -Math.min(0.35, dist * 0.012),
+          1,
+          near.bounds,
+        );
       }
     };
 
     const handlePointerUp = () => {
       if (!dragging) return;
-      const { x, r, moved, hitSnowmanIdx } = dragging;
+      const { x, y, r, moved, hit } = dragging;
       dragging = null;
 
-      if (hitSnowmanIdx !== -1 && moved < 10) {
-        collapseSnowman(hitSnowmanIdx);
+      if (hit && moved < 10) {
+        collapseSnowman(hit.ledge, hit.idx);
         return;
       }
 
       if (moved < 8) return;
 
-      const bounds = getLedgeBounds();
-      if (bounds.right <= bounds.left) return;
+      const near = nearestLedge(x, y);
+      if (!near) return;
+      const { ledge, bounds } = near;
+      const { snowmen } = ledge;
       const span = bounds.right - bounds.left;
-      const inset = Math.min(r, span / 2); // keep the ball over the word
+      const inset = Math.min(r, span / 2); // keep the ball over the ledge
       const clampedX = Math.max(
         bounds.left + inset,
         Math.min(bounds.right - inset, x),
@@ -435,8 +484,7 @@ export default function SnowEffect({ enabled = true }) {
       let targetIdx = -1;
       let bestDist = STACK_DISTANCE;
       for (let i = 0; i < snowmen.length; i++) {
-        const sx = getSnowmanX(snowmen[i], bounds);
-        const d = Math.abs(sx - clampedX);
+        const d = Math.abs(getSnowmanX(snowmen[i], bounds) - clampedX);
         if (d < bestDist) {
           bestDist = d;
           targetIdx = i;
@@ -446,16 +494,13 @@ export default function SnowEffect({ enabled = true }) {
       if (targetIdx !== -1) {
         const sm = snowmen[targetIdx];
         if (sm.balls.length >= 3) {
-          collapseSnowman(targetIdx);
+          collapseSnowman(ledge, targetIdx);
         } else {
           const topR = sm.balls[sm.balls.length - 1].r;
-          const nextR = Math.min(r, Math.max(MIN_BALL_R, topR * 0.82));
-          sm.balls.push({ r: nextR });
+          sm.balls.push({ r: Math.min(r, Math.max(MIN_BALL_R, topR * 0.82)) });
         }
       } else {
-        if (snowmen.length >= 4) {
-          collapseSnowman(0);
-        }
+        if (snowmen.length >= 4) collapseSnowman(ledge, 0);
         snowmen.push({ t, balls: [{ r }] });
       }
     };
@@ -501,9 +546,9 @@ export default function SnowEffect({ enabled = true }) {
       ctx.stroke();
     };
 
-    const drawSnowman = (sm, bounds) => {
+    const drawSnowman = (sm, bounds, drift) => {
       const sx = getSnowmanX(sm, bounds);
-      const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
+      const baseY = bounds.y - getDriftHeightAt(drift, sx, bounds) * 0.4;
       let cursorY = baseY;
       const centers = [];
 
@@ -562,7 +607,7 @@ export default function SnowEffect({ enabled = true }) {
       }
     };
 
-    const drawDrift = (bounds) => {
+    const drawDrift = (bounds, drift) => {
       const span = Math.max(1, bounds.right - bounds.left);
       ctx.beginPath();
       ctx.moveTo(bounds.left, bounds.y + 1);
@@ -607,15 +652,20 @@ export default function SnowEffect({ enabled = true }) {
       lastTime = now;
       elapsed += dt;
 
-      const bounds = getLedgeBounds();
+      const frame = ledges.map((ledge) => ({
+        ...ledge,
+        bounds: ledge.getBounds(),
+      }));
 
       pointer.vx *= Math.pow(0.08, dt);
 
       const ambientWind =
         Math.sin(elapsed * 0.16) * 10 + Math.cos(elapsed * 0.07) * 5;
 
-      for (let i = 1; i < DRIFT_SEGMENTS; i++) {
-        drift[i] += (drift[i - 1] + drift[i + 1] - 2 * drift[i]) * dt * 0.35;
+      for (const { drift } of frame) {
+        for (let i = 1; i < DRIFT_SEGMENTS; i++) {
+          drift[i] += (drift[i - 1] + drift[i + 1] - 2 * drift[i]) * dt * 0.35;
+        }
       }
 
       ctx.clearRect(0, 0, width, height);
@@ -648,15 +698,17 @@ export default function SnowEffect({ enabled = true }) {
           f.rotation += f.rotSpeed * dt;
         }
 
-        // Accumulate a tiny bit of snow when a flake passes the top header line
-        if (
-          bounds.y > 0 &&
-          prevY <= bounds.y &&
-          f.y > bounds.y &&
-          f.x >= bounds.left &&
-          f.x <= bounds.right
-        ) {
-          addDriftAt(f.x, 0.06, 1, bounds);
+        // Accumulate a tiny bit of snow when a flake passes a ledge
+        for (const { drift, bounds } of frame) {
+          if (
+            bounds.y > 0 &&
+            prevY <= bounds.y &&
+            f.y > bounds.y &&
+            f.x >= bounds.left &&
+            f.x <= bounds.right
+          ) {
+            addDriftAt(drift, f.x, 0.06, 1, bounds);
+          }
         }
 
         const pad = 20;
@@ -712,11 +764,14 @@ export default function SnowEffect({ enabled = true }) {
         }
       }
 
-      // 2. Draw snow buildup & snowmen anchored along the top header line
-      if (bounds.y > -40 && bounds.y < height + 40) {
-        drawDrift(bounds);
-        for (let i = 0; i < snowmen.length; i++) {
-          drawSnowman(snowmen[i], bounds);
+      // 2. Draw snow buildup & snowmen on each ledge
+      for (const { bounds, drift, snowmen } of frame) {
+        if (!hasLedge(bounds)) continue;
+        drawDrift(bounds, drift);
+        for (const sm of snowmen) drawSnowman(sm, bounds, drift);
+        if (SHOW_LEDGE_GUIDES) {
+          ctx.fillStyle = "red";
+          ctx.fillRect(bounds.left, bounds.y, bounds.right - bounds.left, 1);
         }
       }
 
@@ -754,6 +809,7 @@ export default function SnowEffect({ enabled = true }) {
     });
     window.addEventListener("pointerup", handlePointerUp);
     document.addEventListener("selectstart", handleSelectStart);
+    document.addEventListener("dragstart", handleSelectStart);
     document.addEventListener("pointerleave", handlePointerLeave);
     document.addEventListener("visibilitychange", handleVisibility);
 
@@ -768,6 +824,7 @@ export default function SnowEffect({ enabled = true }) {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
       document.removeEventListener("selectstart", handleSelectStart);
+      document.removeEventListener("dragstart", handleSelectStart);
       if (lockedTitle) setSelectable(lockedTitle, "");
       document.removeEventListener("pointerleave", handlePointerLeave);
       document.removeEventListener("visibilitychange", handleVisibility);
