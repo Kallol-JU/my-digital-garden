@@ -48,9 +48,9 @@ const FLAKE_COLORS = [
 ];
 
 const DRIFT_SEGMENTS = 64;
-const MAX_DRIFT_HEIGHT = 28;
-const MIN_BALL_R = 11;
-const MAX_BALL_R = 26;
+const MAX_DRIFT_HEIGHT = 20;
+const MIN_BALL_R = 9;
+const MAX_BALL_R = 20;
 
 function rand(min, max) {
   return min + Math.random() * (max - min);
@@ -127,57 +127,87 @@ export default function SnowEffect({ enabled = true }) {
     // Gentle cursor breeze state
     const pointer = { x: -9999, y: -9999, vx: 0, lastX: null };
 
+    // Anchor Y for the snow ledge: bottom edge of the top <header> ("Kallol ... index")
+    const getLedgeBounds = () => {
+      const header = document.querySelector("header");
+      if (header) {
+        const rect = header.getBoundingClientRect();
+        return {
+          y: rect.bottom,
+          left: Math.max(0, rect.left),
+          right: Math.min(width, rect.right),
+        };
+      }
+      const centerW = Math.min(width, 672);
+      return {
+        y: 64,
+        left: (width - centerW) * 0.5,
+        right: (width + centerW) * 0.5,
+      };
+    };
+
     // --- Interactive Snow Buildup & Snowman State ---
     let drift = new Float32Array(DRIFT_SEGMENTS + 1);
-    let snowmen = []; // [{ x, balls: [{ r, offsetY, wobble }] }]
-    let puffs = []; // collapse/burst particles
-    let dragging = null; // { x, y, r, lastX, lastY, moved, fromSnowmanIdx }
+    let snowmen = []; // [{ t (0..1 along ledge), balls: [{ r }] }]
+    let puffs = [];
+    let dragging = null;
 
     const initDrift = () => {
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
         const t = i / DRIFT_SEGMENTS;
-        // Soft natural mounds so there's snow ready to roll right away
+        // Taper nicely at the edges of the header line with soft little mounds in the middle
+        const edgeFade = Math.sin(t * Math.PI);
         const wave =
-          Math.sin(t * Math.PI * 3.2) * 3.2 + Math.cos(t * Math.PI * 6.5) * 1.8;
-        drift[i] = Math.max(5, Math.min(MAX_DRIFT_HEIGHT, 10 + wave));
+          Math.sin(t * Math.PI * 3.5) * 2.4 + Math.cos(t * Math.PI * 7) * 1.4;
+        drift[i] = Math.max(
+          2,
+          Math.min(MAX_DRIFT_HEIGHT, (7 + wave) * edgeFade + 1.5),
+        );
       }
     };
 
-    const getDriftHeightAt = (x) => {
-      const clamped = Math.max(0, Math.min(width, x));
-      const pos = (clamped / width) * DRIFT_SEGMENTS;
+    const getDriftHeightAt = (x, bounds) => {
+      const span = Math.max(1, bounds.right - bounds.left);
+      const t = Math.max(0, Math.min(1, (x - bounds.left) / span));
+      const pos = t * DRIFT_SEGMENTS;
       const idx = Math.floor(pos);
       const next = Math.min(DRIFT_SEGMENTS, idx + 1);
       const frac = pos - idx;
       return drift[idx] * (1 - frac) + drift[next] * frac;
     };
 
-    const addDriftAt = (x, amount, spread = 2) => {
-      const center = Math.round((x / width) * DRIFT_SEGMENTS);
+    const addDriftAt = (x, amount, spread = 2, bounds = getLedgeBounds()) => {
+      const span = Math.max(1, bounds.right - bounds.left);
+      if (x < bounds.left || x > bounds.right) return;
+      const center = Math.round(((x - bounds.left) / span) * DRIFT_SEGMENTS);
       for (let i = -spread; i <= spread; i++) {
         const idx = center + i;
         if (idx < 0 || idx > DRIFT_SEGMENTS) continue;
         const falloff = 1 - Math.abs(i) / (spread + 1);
         drift[idx] = Math.max(
-          2,
+          1.5,
           Math.min(MAX_DRIFT_HEIGHT, drift[idx] + amount * falloff),
         );
       }
     };
 
-    const spawnBurst = (x, y, count = 18) => {
+    const getSnowmanX = (sm, bounds) => {
+      return bounds.left + sm.t * Math.max(1, bounds.right - bounds.left);
+    };
+
+    const spawnBurst = (x, y, count = 16) => {
       for (let i = 0; i < count; i++) {
         const angle = rand(0, Math.PI * 2);
-        const speed = rand(35, 130);
+        const speed = rand(30, 110);
         puffs.push({
           x,
           y,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - rand(40, 90),
-          r: rand(2.5, 5.5),
+          vy: Math.sin(angle) * speed - rand(30, 80),
+          r: rand(2.2, 4.8),
           alpha: rand(0.65, 0.95),
           life: 0,
-          maxLife: rand(0.55, 1.05),
+          maxLife: rand(0.5, 0.95),
         });
       }
     };
@@ -185,27 +215,29 @@ export default function SnowEffect({ enabled = true }) {
     const collapseSnowman = (idx) => {
       const sm = snowmen[idx];
       if (!sm) return;
-      const baseY = height - getDriftHeightAt(sm.x) * 0.55;
+      const bounds = getLedgeBounds();
+      const sx = getSnowmanX(sm, bounds);
+      const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
       let cursorY = baseY;
       sm.balls.forEach((b) => {
-        spawnBurst(sm.x, cursorY - b.r * 0.85, 14);
+        spawnBurst(sx, cursorY - b.r * 0.85, 12);
         cursorY -= b.r * 1.65;
       });
-      // Flatten its snow back into the bottom drift
-      addDriftAt(sm.x, 6, 4);
+      addDriftAt(sx, 5, 4, bounds);
       snowmen.splice(idx, 1);
     };
 
     const findSnowmanAt = (x, y) => {
+      const bounds = getLedgeBounds();
       for (let i = snowmen.length - 1; i >= 0; i--) {
         const sm = snowmen[i];
-        const baseY = height - getDriftHeightAt(sm.x) * 0.55;
+        const sx = getSnowmanX(sm, bounds);
+        const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
         let cursorY = baseY;
         for (let j = 0; j < sm.balls.length; j++) {
           const b = sm.balls[j];
           const cy = cursorY - b.r * 0.85;
-          const dist = Math.hypot(x - sm.x, y - cy);
-          if (dist <= b.r + 10) return i;
+          if (Math.hypot(x - sx, y - cy) <= b.r + 10) return i;
           cursorY -= b.r * 1.65;
         }
       }
@@ -252,9 +284,6 @@ export default function SnowEffect({ enabled = true }) {
           f.x *= sx;
           f.y *= sy;
         });
-        snowmen.forEach((sm) => {
-          sm.x *= sx;
-        });
 
         const targetTotal = getFlakeCount(width);
         if (Math.abs(flakes.length - targetTotal) > 12) {
@@ -263,11 +292,15 @@ export default function SnowEffect({ enabled = true }) {
       }
     };
 
-    // --- Pointer handlers (non-blocking for normal site links) ---
+    // --- Pointer handlers ---
     const handlePointerDown = (e) => {
       if (e.button !== 0) return;
       const x = e.clientX;
       const y = e.clientY;
+      const bounds = getLedgeBounds();
+
+      // Only handle snow if visible near top
+      if (bounds.y < -20 || bounds.y > height) return;
 
       // 1. Check if clicking/grabbing an existing snowman
       const smIdx = findSnowmanAt(x, y);
@@ -284,9 +317,11 @@ export default function SnowEffect({ enabled = true }) {
         return;
       }
 
-      // 2. Check if grabbing the bottom snow drift
-      const driftH = getDriftHeightAt(x);
-      if (y >= height - Math.max(driftH + 14, 24)) {
+      // 2. Check if grabbing the snow ledge along the top header line
+      const inHorizontal = x >= bounds.left && x <= bounds.right;
+      const driftH = getDriftHeightAt(x, bounds);
+      const nearLedge = y >= bounds.y - driftH - 12 && y <= bounds.y + 12;
+      if (inHorizontal && nearLedge) {
         dragging = {
           x,
           y,
@@ -319,18 +354,17 @@ export default function SnowEffect({ enabled = true }) {
       dragging.lastY = e.clientY;
       dragging.moved += dist;
 
-      // If user started on a snowman and drags far, detach a fresh snowball
       if (dragging.hitSnowmanIdx !== -1 && dragging.moved > 10) {
         dragging.hitSnowmanIdx = -1;
       }
 
-      // Roll & grow snowball while dragging (faster near the snow drift)
-      const nearGround = e.clientY > height - 90;
-      const growthRate = nearGround ? 0.085 : 0.03;
+      const bounds = getLedgeBounds();
+      const nearLedge = Math.abs(e.clientY - bounds.y) < 42;
+      const growthRate = nearLedge ? 0.08 : 0.03;
       dragging.r = Math.min(MAX_BALL_R, dragging.r + dist * growthRate);
 
-      if (nearGround) {
-        addDriftAt(e.clientX, -Math.min(0.4, dist * 0.012), 1);
+      if (nearLedge) {
+        addDriftAt(e.clientX, -Math.min(0.35, dist * 0.012), 1, bounds);
       }
     };
 
@@ -339,20 +373,26 @@ export default function SnowEffect({ enabled = true }) {
       const { x, r, moved, hitSnowmanIdx } = dragging;
       dragging = null;
 
-      // Simple click on an existing snowman pops/collapses it
       if (hitSnowmanIdx !== -1 && moved < 10) {
         collapseSnowman(hitSnowmanIdx);
         return;
       }
 
-      // Ignore tiny accidental taps on empty snow drift
       if (moved < 8) return;
 
-      // Snap onto nearest snowman within 48px, otherwise start a new base
+      const bounds = getLedgeBounds();
+      const span = Math.max(1, bounds.right - bounds.left);
+      const clampedX = Math.max(
+        bounds.left + 20,
+        Math.min(bounds.right - 20, x),
+      );
+      const t = (clampedX - bounds.left) / span;
+
       let targetIdx = -1;
-      let bestDist = 48;
+      let bestDist = 42;
       for (let i = 0; i < snowmen.length; i++) {
-        const d = Math.abs(snowmen[i].x - x);
+        const sx = getSnowmanX(snowmen[i], bounds);
+        const d = Math.abs(sx - clampedX);
         if (d < bestDist) {
           bestDist = d;
           targetIdx = i;
@@ -362,23 +402,17 @@ export default function SnowEffect({ enabled = true }) {
       if (targetIdx !== -1) {
         const sm = snowmen[targetIdx];
         if (sm.balls.length >= 3) {
-          // Adding a 4th ball collapses the snowman into flat snow
           collapseSnowman(targetIdx);
         } else {
-          // Keep stacked balls pleasantly tapered
           const topR = sm.balls[sm.balls.length - 1].r;
-          const nextR = Math.min(r, Math.max(MIN_BALL_R, topR * 0.84));
+          const nextR = Math.min(r, Math.max(MIN_BALL_R, topR * 0.82));
           sm.balls.push({ r: nextR });
         }
       } else {
-        // Place a new base snowball (max 4 snowmen on screen so it stays tidy)
         if (snowmen.length >= 4) {
           collapseSnowman(0);
         }
-        snowmen.push({
-          x: Math.max(36, Math.min(width - 36, x)),
-          balls: [{ r }],
-        });
+        snowmen.push({ t, balls: [{ r }] });
       }
     };
 
@@ -423,8 +457,9 @@ export default function SnowEffect({ enabled = true }) {
       ctx.stroke();
     };
 
-    const drawSnowman = (sm) => {
-      const baseY = height - getDriftHeightAt(sm.x) * 0.55;
+    const drawSnowman = (sm, bounds) => {
+      const sx = getSnowmanX(sm, bounds);
+      const baseY = bounds.y - getDriftHeightAt(sx, bounds) * 0.4;
       let cursorY = baseY;
       const centers = [];
 
@@ -432,24 +467,23 @@ export default function SnowEffect({ enabled = true }) {
         const b = sm.balls[i];
         const cy = cursorY - b.r * 0.85;
         centers.push({ y: cy, r: b.r });
-        drawSnowball(sm.x, cy, b.r);
+        drawSnowball(sx, cy, b.r);
         cursorY -= b.r * 1.65;
       }
 
-      // Draw stick arms + minimal face once 2 or 3 balls are stacked
       if (centers.length >= 2) {
         const body = centers[centers.length - 2];
         const head = centers[centers.length - 1];
 
         // Tiny twig arms
         ctx.strokeStyle = "rgba(140, 109, 70, 0.72)";
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.4;
         ctx.lineCap = "round";
         ctx.beginPath();
-        ctx.moveTo(sm.x - body.r * 0.85, body.y);
-        ctx.lineTo(sm.x - body.r * 1.65, body.y - body.r * 0.5);
-        ctx.moveTo(sm.x + body.r * 0.85, body.y);
-        ctx.lineTo(sm.x + body.r * 1.65, body.y - body.r * 0.5);
+        ctx.moveTo(sx - body.r * 0.85, body.y);
+        ctx.lineTo(sx - body.r * 1.6, body.y - body.r * 0.48);
+        ctx.moveTo(sx + body.r * 0.85, body.y);
+        ctx.lineTo(sx + body.r * 1.6, body.y - body.r * 0.48);
         ctx.stroke();
 
         // Dot eyes
@@ -458,61 +492,62 @@ export default function SnowEffect({ enabled = true }) {
         const eyeY = head.y - head.r * 0.16;
         ctx.beginPath();
         ctx.arc(
-          sm.x - eyeOffset,
+          sx - eyeOffset,
           eyeY,
-          Math.max(1.4, head.r * 0.11),
+          Math.max(1.3, head.r * 0.11),
           0,
           Math.PI * 2,
         );
         ctx.arc(
-          sm.x + eyeOffset,
+          sx + eyeOffset,
           eyeY,
-          Math.max(1.4, head.r * 0.11),
+          Math.max(1.3, head.r * 0.11),
           0,
           Math.PI * 2,
         );
         ctx.fill();
 
-        // Tiny carrot / warm-sepia nose
+        // Tiny carrot nose
         ctx.fillStyle = "rgba(217, 119, 6, 0.9)";
         ctx.beginPath();
-        ctx.moveTo(sm.x, head.y);
-        ctx.lineTo(sm.x + head.r * 0.62, head.y + head.r * 0.12);
-        ctx.lineTo(sm.x, head.y + head.r * 0.22);
+        ctx.moveTo(sx, head.y);
+        ctx.lineTo(sx + head.r * 0.62, head.y + head.r * 0.12);
+        ctx.lineTo(sx, head.y + head.r * 0.22);
         ctx.closePath();
         ctx.fill();
       }
     };
 
-    const drawDrift = () => {
+    const drawDrift = (bounds) => {
+      const span = Math.max(1, bounds.right - bounds.left);
       ctx.beginPath();
-      ctx.moveTo(0, height);
+      ctx.moveTo(bounds.left, bounds.y + 2);
       for (let i = 0; i <= DRIFT_SEGMENTS; i++) {
-        const x = (i / DRIFT_SEGMENTS) * width;
-        const y = height - drift[i];
+        const x = bounds.left + (i / DRIFT_SEGMENTS) * span;
+        const y = bounds.y - drift[i];
         if (i === 0) {
           ctx.lineTo(x, y);
         } else {
-          const prevX = ((i - 1) / DRIFT_SEGMENTS) * width;
-          const prevY = height - drift[i - 1];
+          const prevX = bounds.left + ((i - 1) / DRIFT_SEGMENTS) * span;
+          const prevY = bounds.y - drift[i - 1];
           const midX = (prevX + x) * 0.5;
           const midY = (prevY + y) * 0.5;
           ctx.quadraticCurveTo(prevX, prevY, midX, midY);
         }
       }
-      ctx.lineTo(width, height - drift[DRIFT_SEGMENTS]);
-      ctx.lineTo(width, height);
+      ctx.lineTo(bounds.right, bounds.y - drift[DRIFT_SEGMENTS]);
+      ctx.lineTo(bounds.right, bounds.y + 2);
       ctx.closePath();
 
       const grad = ctx.createLinearGradient(
         0,
-        height - MAX_DRIFT_HEIGHT,
+        bounds.y - MAX_DRIFT_HEIGHT,
         0,
-        height,
+        bounds.y + 2,
       );
       grad.addColorStop(0, "rgba(241, 245, 249, 0.92)");
-      grad.addColorStop(0.5, "rgba(226, 232, 240, 0.88)");
-      grad.addColorStop(1, "rgba(203, 213, 225, 0.82)");
+      grad.addColorStop(0.55, "rgba(226, 232, 240, 0.88)");
+      grad.addColorStop(1, "rgba(203, 213, 225, 0.72)");
       ctx.fillStyle = grad;
       ctx.fill();
 
@@ -528,14 +563,13 @@ export default function SnowEffect({ enabled = true }) {
       lastTime = now;
       elapsed += dt;
 
-      // Decay pointer velocity smoothly
+      const bounds = getLedgeBounds();
+
       pointer.vx *= Math.pow(0.08, dt);
 
-      // Slow breathing ambient breeze
       const ambientWind =
         Math.sin(elapsed * 0.16) * 10 + Math.cos(elapsed * 0.07) * 5;
 
-      // Slowly smooth out snow drift dips over time
       for (let i = 1; i < DRIFT_SEGMENTS; i++) {
         drift[i] += (drift[i - 1] + drift[i + 1] - 2 * drift[i]) * dt * 0.35;
       }
@@ -547,6 +581,7 @@ export default function SnowEffect({ enabled = true }) {
         const f = flakes[i];
         const depthFactor = 0.55 + f.layerIdx * 0.3;
 
+        const prevY = f.y;
         f.y += f.speed * dt;
 
         const dx = f.x - pointer.x;
@@ -569,9 +604,19 @@ export default function SnowEffect({ enabled = true }) {
           f.rotation += f.rotSpeed * dt;
         }
 
+        // Accumulate a tiny bit of snow when a flake passes the top header line
+        if (
+          bounds.y > 0 &&
+          prevY <= bounds.y &&
+          f.y > bounds.y &&
+          f.x >= bounds.left &&
+          f.x <= bounds.right
+        ) {
+          addDriftAt(f.x, 0.06, 1, bounds);
+        }
+
         const pad = 20;
-        if (f.y > height - getDriftHeightAt(f.x) + 4) {
-          addDriftAt(f.x, 0.08, 1);
+        if (f.y > height + pad) {
           const fresh = createFlake(width, height, f.layerIdx, false);
           flakes[i] = fresh;
           continue;
@@ -623,20 +668,20 @@ export default function SnowEffect({ enabled = true }) {
         }
       }
 
-      // 2. Accumulated bottom snow drift
-      drawDrift();
-
-      // 3. Stacked snowmen
-      for (let i = 0; i < snowmen.length; i++) {
-        drawSnowman(snowmen[i]);
+      // 2. Draw snow buildup & snowmen anchored along the top header line
+      if (bounds.y > -40 && bounds.y < height + 40) {
+        drawDrift(bounds);
+        for (let i = 0; i < snowmen.length; i++) {
+          drawSnowman(snowmen[i], bounds);
+        }
       }
 
-      // 4. Currently dragged snowball
+      // 3. Currently dragged snowball
       if (dragging && dragging.moved >= 8) {
         drawSnowball(dragging.x, dragging.y, dragging.r);
       }
 
-      // 5. Collapse burst puffs
+      // 4. Collapse burst puffs
       for (let i = puffs.length - 1; i >= 0; i--) {
         const p = puffs[i];
         p.life += dt;
@@ -644,7 +689,7 @@ export default function SnowEffect({ enabled = true }) {
           puffs.splice(i, 1);
           continue;
         }
-        p.vy += 260 * dt;
+        p.vy += 240 * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         const a = p.alpha * (1 - p.life / p.maxLife);
@@ -705,4 +750,3 @@ export default function SnowEffect({ enabled = true }) {
     </>
   );
 }
-// ```[cite: 31]
