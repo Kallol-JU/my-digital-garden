@@ -8,6 +8,7 @@ import {
   pitchShiftBuffer,
 } from "../utils/tangoVoiceDsp";
 import { listenForKashak } from "../utils/tangoSecret";
+import { TANGO_INTRO_SLIDES, TANGO_PROMPTS } from "../data/tangoPrompts";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "")
   .replace(/\/api\/?$/, "")
@@ -97,6 +98,55 @@ function playRetrieverVoice(type = "protest") {
   }
 }
 
+// Typing pace when there is no audible audio to sync with (about 240ms a word)
+const MS_PER_CHAR = 45;
+
+// Pixel-style 2px border with notched corners
+const PIXEL_BORDER = {
+  boxShadow: "0 -2px #222, 0 2px #222, -2px 0 #222, 2px 0 #222",
+};
+
+const KASHAK_CLIP = {
+  audio: "/audio/tango/kashak.mp3",
+  text: "Oh, hi love! How are you doing? — Sorry, main nahi, akshay ne bolne bola.",
+};
+
+// Solid dark action button/link style (inline so Tailwind purging can never hide them)
+const DARK_BTN_STYLE = {
+  backgroundColor: "#222",
+  color: "#fbfaf8",
+  border: "1px solid #222",
+  padding: "4px 10px",
+  fontSize: "11px",
+  lineHeight: "1.2",
+  textDecoration: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  cursor: "pointer",
+};
+
+const NAV_BTN_STYLE = {
+  width: 24,
+  height: 24,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  fontSize: "12px",
+  lineHeight: 1,
+  cursor: "pointer",
+  border: "1px solid #222",
+};
+
+// Thought bubbles around Tango, in the same order as TANGO_PROMPTS.
+// `dots` places the two little squares that trail towards him.
+const BUBBLE_SPOTS = [
+  { box: { left: 6, top: 4 }, dots: "right" }, // Resume?
+  { box: { left: 2, top: 104 }, dots: "right" }, // Best project?
+  { box: { right: 6, top: 0 }, dots: "left" }, // Available?
+  { box: { right: 2, top: 104 }, dots: "left" }, // Contact?
+];
+
 // Fire-and-forget background upload so Tango's reply has zero latency
 function uploadVoiceInBackground(blob, durationSec) {
   try {
@@ -118,12 +168,208 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
   const mountRef = useRef(null);
   const isHoveredRef = useRef(false);
   const triggerTrickRef = useRef(null);
+  const audioCacheRef = useRef({});
+  const currentAudioRef = useRef(null);
+  const isSpeakingClipRef = useRef(false);
 
-  const [hovered, setHovered] = useState(false);
-  const [statusLabel, setStatusLabel] = useState("Tango");
+  const [hasStarted, setHasStarted] = useState(false);
+  const [askedIds, setAskedIds] = useState([]);
   const [kashakMode, setKashakMode] = useState(false);
   const [welcomeNote, setWelcomeNote] = useState("hi Kashak");
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+
+  // Voice intro slides & curated Q&A bubble state
+  const [isDialogueOpen, setIsDialogueOpen] = useState(false);
+  const [activeCard, setActiveCard] = useState(null); // { mode: "intro" | "prompt" | "kashak", index?: number, prompt?: object, text?: string }
+
+  // Mute toggle and word-by-word caption
+  const [isMuted, setIsMuted] = useState(false);
+  const [typedCount, setTypedCount] = useState(0);
+  const isMutedRef = useRef(false);
+  const captionStopRef = useRef(() => {});
+  const captionSkipRef = useRef(() => {});
+
+  // Preload all static audio clips once on mount for zero-latency playback
+  useEffect(() => {
+    const cache = {};
+    const urls = [
+      ...TANGO_INTRO_SLIDES.map((s) => s.audio),
+      ...TANGO_PROMPTS.map((p) => p.audio),
+      KASHAK_CLIP.audio,
+    ];
+
+    urls.forEach((src) => {
+      const audio = new Audio(src);
+      audio.preload = "auto";
+      cache[src] = audio;
+    });
+
+    audioCacheRef.current = cache;
+
+    return () => {
+      captionStopRef.current();
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current.currentTime = 0;
+        currentAudioRef.current = null;
+      }
+      isSpeakingClipRef.current = false;
+    };
+  }, []);
+
+  // Types the line in step with the audio; uses a timer if muted, blocked or loading
+  const startCaption = (audio, line) => {
+    const total = Array.from(line ?? "").length;
+    let progress = 0; // measured in characters, never goes backwards
+    let last = performance.now();
+    let frameId = 0;
+    setTypedCount(0);
+
+    const finish = () => {
+      cancelAnimationFrame(frameId);
+      progress = total;
+      setTypedCount(total);
+    };
+    // A muted clip ending shouldn't cut the typing effect short
+    const onEnded = () => {
+      if (!isMutedRef.current) finish();
+    };
+
+    const tick = (now) => {
+      const dt = Math.max(0, now - last);
+      last = now;
+      const canSync =
+        audio &&
+        !isMutedRef.current &&
+        !audio.paused &&
+        audio.currentTime > 0 &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0;
+
+      progress = canSync
+        ? Math.max(
+            progress,
+            Math.min(1, audio.currentTime / audio.duration) * total,
+          )
+        : progress + dt / MS_PER_CHAR;
+
+      setTypedCount(Math.min(total, Math.ceil(progress)));
+      if (progress < total) frameId = requestAnimationFrame(tick);
+    };
+
+    audio?.addEventListener("ended", onEnded);
+    frameId = requestAnimationFrame(tick);
+
+    captionSkipRef.current = finish;
+    captionStopRef.current = () => {
+      cancelAnimationFrame(frameId);
+      audio?.removeEventListener("ended", onEnded);
+    };
+  };
+
+  const toggleMute = () => {
+    isMutedRef.current = !isMutedRef.current;
+    if (currentAudioRef.current) {
+      currentAudioRef.current.muted = isMutedRef.current;
+    }
+    setIsMuted(isMutedRef.current);
+  };
+
+  const stopVoiceClip = () => {
+    captionStopRef.current();
+    if (currentAudioRef.current) {
+      currentAudioRef.current.pause();
+      currentAudioRef.current.currentTime = 0;
+      currentAudioRef.current = null;
+    }
+    isSpeakingClipRef.current = false;
+  };
+
+  const playVoiceClip = (src, line) => {
+    stopVoiceClip();
+    if (!src) {
+      startCaption(null, line);
+      return;
+    }
+
+    let audio = null;
+    try {
+      audio = audioCacheRef.current[src] || new Audio(src);
+      audio.muted = isMutedRef.current;
+      audio.currentTime = 0;
+      currentAudioRef.current = audio;
+      isSpeakingClipRef.current = true;
+
+      audio.onended = () => {
+        if (currentAudioRef.current === audio) {
+          currentAudioRef.current = null;
+          isSpeakingClipRef.current = false;
+        }
+      };
+      audio.onerror = () => {
+        if (currentAudioRef.current === audio) {
+          currentAudioRef.current = null;
+          isSpeakingClipRef.current = false;
+        }
+      };
+
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          isSpeakingClipRef.current = false;
+        });
+      }
+    } catch {
+      isSpeakingClipRef.current = false;
+    }
+
+    startCaption(audio, line);
+  };
+
+  const openIntroSlide = (index = 0) => {
+    const slide = TANGO_INTRO_SLIDES[index];
+    if (!slide) return;
+    setHasStarted(true);
+    setIsDialogueOpen(true);
+    setActiveCard({ mode: "intro", index });
+    playVoiceClip(slide.audio, slide.text);
+  };
+
+  const openPrompt = (prompt) => {
+    if (!prompt) return;
+    setHasStarted(true);
+    setAskedIds((ids) => (ids.includes(prompt.id) ? ids : [...ids, prompt.id]));
+    setIsDialogueOpen(true);
+    setActiveCard({ mode: "prompt", prompt });
+    playVoiceClip(prompt.audio, prompt.text);
+  };
+
+  const closeDialogue = () => {
+    stopVoiceClip();
+    setIsDialogueOpen(false);
+    setActiveCard(null);
+    setHasStarted(false);
+    setAskedIds([]);
+    setTypedCount(0);
+  };
+
+  const handleTangoIntroClickRef = useRef(null);
+  handleTangoIntroClickRef.current = () => {
+    if (!isDialogueOpen || activeCard?.mode !== "intro") {
+      openIntroSlide(0);
+    } else if (activeCard.index < TANGO_INTRO_SLIDES.length - 1) {
+      openIntroSlide(activeCard.index + 1);
+    } else {
+      openIntroSlide(0);
+    }
+  };
+
+  const playKashakGreetingRef = useRef(null);
+  playKashakGreetingRef.current = () => {
+    setIsDialogueOpen(true);
+    setActiveCard({ mode: "kashak", text: KASHAK_CLIP.text });
+    playVoiceClip(KASHAK_CLIP.audio, KASHAK_CLIP.text);
+  };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -504,6 +750,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     let targetRotY = 0.62;
     let pointerX = 0;
     let pointerY = 0;
+    let hasPointer = false;
     let dragDistance = 0;
     let scrollTilt = 0;
 
@@ -522,9 +769,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     let danceStartTime = null;
     const DANCE_DURATION = 5000;
     let petEndTime = 0;
-    let currentMood = "Tango";
-    let welcomeBannerActive = false;
-    let welcomeBannerTimeout = null;
 
     let earHoldTimer = null;
     let longPressTriggered = false;
@@ -541,13 +785,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     let silenceTimerId = null;
     let maxListenTimerId = null;
     let micLevel = 0;
-
-    const updateMood = (nextMood) => {
-      if (currentMood !== nextMood) {
-        currentMood = nextMood;
-        setStatusLabel(nextMood);
-      }
-    };
 
     const markActive = () => {
       localStorage.setItem("tango_last_active", String(Date.now()));
@@ -582,14 +819,8 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     // Listen for Kashak recognition (desktop keystrokes OR mobile TangoVoiceCollection input)
     const cleanupKashak = listenForKashak((name) => {
       setKashakMode(true);
-      setHovered(true);
-      welcomeBannerActive = true;
-      if (welcomeBannerTimeout) clearTimeout(welcomeBannerTimeout);
-      welcomeBannerTimeout = setTimeout(() => {
-        welcomeBannerActive = false;
-      }, DANCE_DURATION);
-
       triggerTrickRef.current?.("dance", `oh! hi ${name}`);
+      playKashakGreetingRef.current?.();
     });
 
     const cleanupListeningTimers = () => {
@@ -670,7 +901,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
 
       activeMimicSource = source;
       isMimicking = true;
-      setHovered(true);
 
       source.onended = () => {
         isMimicking = false;
@@ -718,10 +948,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
             const audioBuf = await ctx.decodeAudioData(arrayBuf);
             if (audioBuf.duration < 0.25) return;
 
-            // 1. Save visitor's original voice to Tango's cloud memory collection (non-blocking)
             uploadVoiceInBackground(blob, audioBuf.duration);
-
-            // 2. Immediately reply in Tango's Talking-Tom puppy voice
             await playDoggishReplica(audioBuf);
           } catch {
             isMimicking = false;
@@ -780,7 +1007,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
 
         recorder.start();
         isListening = true;
-        setHovered(true);
       } catch {
         isListening = false;
         stopStreamTracks();
@@ -830,8 +1056,9 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const centerX = rect.left + rect.width / 2;
       const centerY = rect.top + rect.height / 2;
 
-      pointerX = THREE.MathUtils.clamp((e.clientX - centerX) / 280, -1, 1);
-      pointerY = THREE.MathUtils.clamp((e.clientY - centerY) / 280, -1, 1);
+      pointerX = THREE.MathUtils.clamp((e.clientX - centerX) / 420, -1, 1);
+      pointerY = THREE.MathUtils.clamp((e.clientY - centerY) / 320, -1, 1);
+      hasPointer = true;
 
       if (isDragging) {
         const deltaX = e.clientX - prevX;
@@ -868,11 +1095,11 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         const { hitHead } = hitTestParts(e.clientX, e.clientY);
 
         if (hitHead) {
-          headProtestEndTime = performance.now() + 1400;
-          playRetrieverVoice("protest");
+          headProtestEndTime = performance.now() + 900;
         } else {
-          playBowEndTime = performance.now() + 1350;
+          playBowEndTime = performance.now() + 900;
         }
+        handleTangoIntroClickRef.current?.();
       }
       isDragging = false;
       container.style.cursor = "grab";
@@ -928,6 +1155,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const now = performance.now();
       const elapsed = clock.getElapsedTime();
       const activeHover = isHoveredRef.current;
+      const isSpeakingClip = isSpeakingClipRef.current;
 
       // Smooth 3-phase envelope for the 5-second Kashak dance (0 -> 1 -> 0)
       let danceIntensity = 0;
@@ -944,7 +1172,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
           } else {
             danceIntensity = 1;
           }
-          // Smoothstep easing so Tango starts and settles gently with zero snapping
           danceIntensity =
             danceIntensity * danceIntensity * (3 - 2 * danceIntensity);
         }
@@ -964,17 +1191,25 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         }
         const rms = Math.sqrt(sumSq / mimicData.length);
         mouthTarget = THREE.MathUtils.clamp((rms - 0.015) * 7, 0, 1);
+      } else if (isSpeakingClip) {
+        // Gentle rhythmic mouth animation while pre-recorded ElevenLabs clip plays
+        mouthTarget =
+          0.35 +
+          0.3 * Math.abs(Math.sin(elapsed * 11)) +
+          0.15 * Math.sin(elapsed * 19);
       }
       mouthTarget = Math.max(mouthTarget, yipKick);
       yipKick *= 0.88;
       mouthLevel +=
         (mouthTarget - mouthLevel) * (mouthTarget > mouthLevel ? 0.6 : 0.22);
-      const talkEarFlap = isMimicking
-        ? Math.sin(elapsed * 20) * 0.1 * mouthLevel
+
+      const talkingNow = isMimicking || isSpeakingClip;
+      const talkEarFlap = talkingNow
+        ? Math.sin(elapsed * 18) * 0.09 * mouthLevel
         : 0;
-      const talkYaw = isMimicking ? Math.sin(elapsed * 3.2) * 0.14 : 0;
-      const talkRoll = isMimicking ? Math.sin(elapsed * 2.3) * 0.1 : 0;
-      const talkPitch = -mouthLevel * 0.2;
+      const talkYaw = talkingNow ? Math.sin(elapsed * 3.0) * 0.12 : 0;
+      const talkRoll = talkingNow ? Math.sin(elapsed * 2.2) * 0.08 : 0;
+      const talkPitch = -mouthLevel * 0.16;
 
       const isProtestingHead = now < headProtestEndTime;
       const isPlayBowing = now < playBowEndTime;
@@ -984,41 +1219,21 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const isWakingUpSleepy =
         now < wakeUpFinishTime &&
         !isListening &&
-        !isMimicking &&
+        !talkingNow &&
         !isProtestingHead &&
         !isPlayBowing &&
         !isCatchingTreat &&
         !isDancing &&
         !isBeingPet;
 
-      if (isListening) {
-        updateMood("Tango · listening");
-      } else if (isMimicking) {
-        updateMood("Tango · talking");
-      } else if (isDancing) {
-        updateMood(
-          welcomeBannerActive ? "Tango · hi Kashak!" : "Tango · dancing",
-        );
-      } else if (isBeingPet) {
-        updateMood("Tango · good boy");
-      } else if (isProtestingHead) {
-        updateMood("Tango · boof!");
-      } else if (isCatchingTreat) {
-        updateMood("Tango · treat!");
-      } else if (isPlayBowing) {
-        updateMood("Tango · playful");
-      } else if (isWakingUpSleepy) {
-        updateMood("Tango · sleepy");
-      } else {
-        updateMood("Tango");
-      }
-
-      tango.rotation.y += (targetRotY - tango.rotation.y) * 0.1;
+      // Body turns a little towards the cursor; dragging still rotates him
+      const bodyYaw = targetRotY + pointerX * 0.3;
+      tango.rotation.y += (bodyYaw - tango.rotation.y) * 0.1;
 
       const breathRate = isWakingUpSleepy ? 1.6 : 2.4;
       const idleBreath = Math.sin(elapsed * breathRate) * 0.012;
       const danceBounce = Math.abs(Math.sin(danceBeat)) * 0.14 * danceIntensity;
-      tango.position.y = 0.18 + idleBreath + mouthLevel * 0.05 + danceBounce;
+      tango.position.y = 0.18 + idleBreath + mouthLevel * 0.04 + danceBounce;
       tango.rotation.z = Math.sin(danceBeat * 0.5) * 0.1 * danceIntensity;
 
       const targetTorsoPitch = isPlayBowing
@@ -1047,12 +1262,8 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         ((isPlayBowing ? 0.12 : danceStepA) - backRightLeg.rotation.x) * 0.15;
 
       const wagSpeed =
-        isDancing ||
-        isBeingPet ||
-        isPlayBowing ||
-        isCatchingTreat ||
-        isMimicking
-          ? 22
+        isDancing || isBeingPet || isPlayBowing || isCatchingTreat || talkingNow
+          ? 20
           : isProtestingHead || activeHover || isListening
             ? 14
             : isWakingUpSleepy
@@ -1061,8 +1272,8 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const wagAmp =
         isDancing || isBeingPet
           ? 0.62
-          : isPlayBowing || isCatchingTreat || isMimicking
-            ? 0.54
+          : isPlayBowing || isCatchingTreat || talkingNow
+            ? 0.48
             : isWakingUpSleepy
               ? 0.12
               : activeHover || isListening
@@ -1083,8 +1294,8 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
               isBeingPet ||
               isPlayBowing ||
               isCatchingTreat ||
-              isMimicking
-            ? 0.34
+              talkingNow
+            ? 0.3
             : activeHover
               ? 0.24
               : 0;
@@ -1121,8 +1332,16 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       const danceHeadYaw = Math.sin(danceBeat * 0.5) * 0.16 * danceIntensity;
       const danceHeadRoll =
         Math.sin(danceBeat * 0.5 + 0.6) * 0.18 * danceIntensity;
-      const targetHeadYaw =
-        pointerX * 0.28 + headShakeYaw + talkYaw + danceHeadYaw;
+      // Head aims at the cursor, cancelling out the body's angle
+      const yawToCursor = pointerX * 0.8 - tango.rotation.y;
+      const lookYaw = hasPointer
+        ? THREE.MathUtils.clamp(
+            Math.atan2(Math.sin(yawToCursor), Math.cos(yawToCursor)),
+            -1.1,
+            1.1,
+          )
+        : 0;
+      const targetHeadYaw = lookYaw + headShakeYaw + talkYaw + danceHeadYaw;
       const targetHeadPitch =
         talkPitch +
         (isWakingUpSleepy
@@ -1135,7 +1354,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
                 ? -0.26
                 : isCatchingTreat
                   ? -0.22
-                  : pointerY * 0.16 + scrollTilt);
+                  : pointerY * 0.35 + scrollTilt);
       const targetHeadRoll =
         talkRoll +
         danceHeadRoll +
@@ -1157,9 +1376,9 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
       headGroup.rotation.x += (targetHeadPitch - headGroup.rotation.x) * 0.1;
       headGroup.rotation.z += (targetHeadRoll - headGroup.rotation.z) * 0.12;
 
-      headGroup.position.y = 0.76 + mouthLevel * 0.06;
-      torsoGroup.scale.y = 1 - mouthLevel * 0.025;
-      torsoGroup.scale.x = 1 + mouthLevel * 0.012;
+      headGroup.position.y = 0.76 + mouthLevel * 0.05;
+      torsoGroup.scale.y = 1 - mouthLevel * 0.02;
+      torsoGroup.scale.x = 1 + mouthLevel * 0.01;
 
       eyesGroup.position.x = pointerX * 0.075;
       eyesGroup.position.y = 0.07 - pointerY * 0.045;
@@ -1169,7 +1388,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
         isBeingPet ||
         isPlayBowing ||
         isCatchingTreat ||
-        isMimicking;
+        talkingNow;
       const showProtest = !showHappy && isProtestingHead;
       const showNormal = !showHappy && !showProtest;
 
@@ -1191,9 +1410,7 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
           rightEye.scale.y += (1.14 - rightEye.scale.y) * 0.2;
         } else {
           const blinkCycle = elapsed % 3.7;
-          const eyeScaleY =
-            (blinkCycle > 3.55 ? 0.1 : 1) +
-            (isMimicking ? mouthLevel * 0.14 : 0);
+          const eyeScaleY = blinkCycle > 3.55 ? 0.1 : 1;
           leftEye.scale.y += (eyeScaleY - leftEye.scale.y) * 0.35;
           rightEye.scale.y += (eyeScaleY - rightEye.scale.y) * 0.35;
         }
@@ -1207,7 +1424,6 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     return () => {
       cancelAnimationFrame(frameId);
       cleanupKashak();
-      if (welcomeBannerTimeout) clearTimeout(welcomeBannerTimeout);
       if (earHoldTimer) clearTimeout(earHoldTimer);
       stopStreamTracks();
       container.removeEventListener("pointerdown", onPointerDown);
@@ -1227,48 +1443,246 @@ export default function InteractiveRobot({ onOpenVoiceCollection }) {
     };
   }, []);
 
-  if (webglUnavailable) {
-    return (
-      <div className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center rounded-full border border-stone-200/80 bg-[#fbfaf8] text-xs italic font-serif text-[#8c6d46] text-center px-4">
-        Tango is resting (WebGL disabled)
-      </div>
-    );
-  }
-
-  const showPill = hovered || statusLabel !== "Tango" || kashakMode;
+  const activeSlide =
+    activeCard?.mode === "intro" ? TANGO_INTRO_SLIDES[activeCard.index] : null;
+  const activePrompt = activeCard?.mode === "prompt" ? activeCard.prompt : null;
+  const activeKashak = activeCard?.mode === "kashak" ? activeCard : null;
+  const captionChars = Array.from(
+    (activeSlide || activePrompt || activeKashak)?.text ?? "",
+  );
 
   return (
     <div
       onMouseEnter={() => {
         isHoveredRef.current = true;
-        setHovered(true);
       }}
       onMouseLeave={() => {
         isHoveredRef.current = false;
-        setHovered(false);
       }}
       className="relative flex flex-col items-center select-none"
     >
-      <div
-        ref={mountRef}
-        className="w-52 h-52 sm:w-56 sm:h-56 cursor-grab touch-none select-none"
-        style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none" }}
-      />
+      {/* Stage: Tango with thought bubbles around him */}
+      <div className="relative flex w-[min(360px,92vw)] flex-col items-center pt-8">
+        {webglUnavailable ? (
+          <button
+            type="button"
+            onClick={() => handleTangoIntroClickRef.current?.()}
+            className="w-52 h-52 sm:w-56 sm:h-56 flex items-center justify-center rounded-full border border-stone-200/80 bg-[#fbfaf8] text-xs italic font-serif text-[#8c6d46] text-center px-4 cursor-pointer"
+          >
+            Tango is resting — click to hear him
+          </button>
+        ) : (
+          <div
+            ref={mountRef}
+            className="w-52 h-52 sm:w-56 sm:h-56 cursor-grab touch-none select-none"
+            style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none" }}
+          />
+        )}
 
-      {/* Editorial Status Pill (Double-click pill to open your Voice Memory Collection!) */}
-      <div
-        onDoubleClick={() => {
-          onOpenVoiceCollection?.();
-          window.dispatchEvent(new Event("open-tango-voices"));
-        }}
-        className={`-mt-2 transition-all duration-300 ease-out ${
-          showPill ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
-        }`}
-      >
-        <span className="px-2.5 py-0.5 text-xs italic font-serif tracking-wide text-[#8c6d46] bg-[#fbfaf8]/90 border border-stone-200/80 rounded-full shadow-sm whitespace-nowrap cursor-pointer">
-          {statusLabel}
-        </span>
+        {hasStarted &&
+          TANGO_PROMPTS.map((prompt, i) => {
+            const spot = BUBBLE_SPOTS[i % BUBBLE_SPOTS.length];
+            const side = spot.dots;
+            return (
+              <button
+                key={prompt.id}
+                type="button"
+                onClick={() => openPrompt(prompt)}
+                style={{
+                  ...PIXEL_BORDER,
+                  ...spot.box,
+                  borderRadius: 6,
+                  backgroundColor: "#fbfaf8",
+                }}
+                className={`absolute z-10 px-2.5 py-1 font-mono text-[11px] whitespace-nowrap cursor-pointer transition hover:-translate-y-0.5 ${
+                  askedIds.includes(prompt.id) ? "opacity-50" : ""
+                }`}
+              >
+                {prompt.label}
+                <span
+                  aria-hidden="true"
+                  className="absolute h-1.5 w-1.5 bg-[#fbfaf8]"
+                  style={{
+                    [side]: 6,
+                    bottom: -10,
+                    border: "1px solid #222",
+                    backgroundColor: "#fbfaf8",
+                  }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute h-1 w-1 bg-[#fbfaf8]"
+                  style={{
+                    [side]: -1,
+                    bottom: -15,
+                    border: "1px solid #222",
+                    backgroundColor: "#fbfaf8",
+                  }}
+                />
+              </button>
+            );
+          })}
+
+        {/* Mute / unmute, bottom-right of Tango */}
+        {hasStarted && (
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={isMuted ? "Unmute Tango" : "Mute Tango"}
+            title={isMuted ? "Unmute" : "Mute"}
+            style={{ ...PIXEL_BORDER, backgroundColor: "#fbfaf8" }}
+            className="absolute bottom-2 right-8 z-10 flex h-7 w-7 items-center justify-center cursor-pointer"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M11 5 6 9H3v6h3l5 4z" />
+              <path
+                d={
+                  isMuted
+                    ? "m16 9 6 6m0-6-6 6"
+                    : "M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"
+                }
+              />
+            </svg>
+          </button>
+        )}
       </div>
+
+      {/* "Click to hear me" until the first tap, then his name.
+          Double-click still opens the Voice Memory Collection. */}
+      {!isDialogueOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!hasStarted) openIntroSlide(0);
+          }}
+          onDoubleClick={() => {
+            onOpenVoiceCollection?.();
+            window.dispatchEvent(new Event("open-tango-voices"));
+          }}
+          style={{ ...PIXEL_BORDER, backgroundColor: "#fbfaf8" }}
+          className="relative z-10 mt-1 px-4 py-1.5 font-mono text-xs whitespace-nowrap cursor-pointer"
+        >
+          {hasStarted ? "Tango" : "Click to hear me"}
+        </button>
+      )}
+
+      {/* Speech box */}
+      {isDialogueOpen && (activeSlide || activePrompt || activeKashak) && (
+        <div
+          style={{
+            ...PIXEL_BORDER,
+            backgroundColor: "#fbfaf8",
+            width: 288,
+            maxWidth: "92vw",
+            boxSizing: "border-box",
+            whiteSpace: "normal",
+          }}
+          className="mt-2 px-3 py-3 text-left font-mono"
+        >
+          <p
+            onClick={() => captionSkipRef.current()}
+            className="text-xs leading-relaxed text-stone-800 cursor-pointer"
+          >
+            <span>{captionChars.slice(0, typedCount).join("")}</span>
+            {/* Untyped text keeps its space so the box doesn't jump */}
+            <span style={{ visibility: "hidden" }}>
+              {captionChars.slice(typedCount).join("")}
+            </span>
+          </p>
+
+          {/* Action links always visible immediately while Tango speaks */}
+          {activePrompt?.actions?.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {activePrompt.actions.map((action) =>
+                action.jumpToPromptId ? (
+                  <button
+                    key={action.label}
+                    type="button"
+                    style={DARK_BTN_STYLE}
+                    onClick={() =>
+                      openPrompt(
+                        TANGO_PROMPTS.find(
+                          (p) => p.id === action.jumpToPromptId,
+                        ),
+                      )
+                    }
+                  >
+                    {action.label}
+                  </button>
+                ) : (
+                  <a
+                    key={action.label}
+                    href={action.href}
+                    target={action.external ? "_blank" : undefined}
+                    rel={action.external ? "noopener noreferrer" : undefined}
+                    style={DARK_BTN_STYLE}
+                  >
+                    {action.label}
+                  </a>
+                ),
+              )}
+            </div>
+          )}
+
+          {/* Bottom bar: slide navigation (intro) + close button */}
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {activeSlide && (
+                <>
+                  <span style={{ color: "#44403c" }}>
+                    {activeCard.index + 1}/{TANGO_INTRO_SLIDES.length}
+                  </span>
+                  {activeCard.index > 0 && (
+                    <button
+                      type="button"
+                      aria-label="Back"
+                      style={{
+                        ...NAV_BTN_STYLE,
+                        backgroundColor: "#fbfaf8",
+                        color: "#222",
+                      }}
+                      onClick={() => openIntroSlide(activeCard.index - 1)}
+                    >
+                      &lt;
+                    </button>
+                  )}
+                  {activeCard.index < TANGO_INTRO_SLIDES.length - 1 && (
+                    <button
+                      type="button"
+                      aria-label="Next"
+                      style={{
+                        ...NAV_BTN_STYLE,
+                        backgroundColor: "#222",
+                        color: "#fbfaf8",
+                      }}
+                      onClick={() => openIntroSlide(activeCard.index + 1)}
+                    >
+                      &gt;
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={closeDialogue}
+              aria-label="Close"
+              style={{ color: "#222" }}
+              className="ml-auto px-1 text-base leading-none cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Special Interactive Kashak Playbar (only visible after typing "kashak") */}
       {kashakMode && (
